@@ -516,32 +516,26 @@ impl<'ck, 'genv, 'tcx, M: Mode> Checker<'ck, 'genv, 'tcx, M> {
             location = location.successor_within_block();
         }
 
-        if let Some(terminator) = &data.terminator {
-            let span = terminator.source_info.span;
-            self.check_ghost_statements_at(
-                &mut infcx,
-                &mut env,
-                Point::BeforeLocation(location),
-                span,
-            )?;
+        let terminator = &data.terminator;
+        let span = terminator.source_info.span;
+        self.check_ghost_statements_at(
+            &mut infcx,
+            &mut env,
+            Point::BeforeLocation(location),
+            span,
+        )?;
 
-            bug::track_span(span, || {
-                dbg::terminator!("start", terminator, &infcx, &env, span, &self);
+        bug::track_span(span, || {
+            dbg::terminator!("start", terminator, &infcx, &env, span, &self);
 
-                let successors = self.check_terminator(
-                    &mut infcx,
-                    &mut env,
-                    terminator,
-                    location,
-                    last_stmt_span,
-                )?;
-                dbg::terminator!("end", terminator, &infcx, &env, span, &self);
+            let successors =
+                self.check_terminator(&mut infcx, &mut env, terminator, location, last_stmt_span)?;
+            dbg::terminator!("end", terminator, &infcx, &env, span, &self);
 
-                self.markers[bb] = Some(infcx.marker());
-                let term_span = last_stmt_span.unwrap_or(span);
-                self.check_successors(infcx, env, bb, term_span, successors)
-            })?;
-        }
+            self.markers[bb] = Some(infcx.marker());
+            let term_span = last_stmt_span.unwrap_or(span);
+            self.check_successors(infcx, env, bb, term_span, successors)
+        })?;
         Ok(())
     }
 
@@ -601,10 +595,7 @@ impl<'ck, 'genv, 'tcx, M: Mode> Checker<'ck, 'genv, 'tcx, M> {
     fn is_exit_block(&self, bb: BasicBlock) -> bool {
         let data = &self.body.basic_blocks[bb];
         let is_no_op = data.statements.iter().all(Statement::is_nop);
-        let is_ret = match &data.terminator {
-            None => false,
-            Some(term) => term.is_return(),
-        };
+        let is_ret = data.terminator.is_return();
         is_no_op && is_ret
     }
 
