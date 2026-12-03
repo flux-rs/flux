@@ -1,9 +1,13 @@
 #![feature(variant_count)]
 
+mod dist;
+mod solvers;
+
 use std::{
+    collections::BTreeMap,
     env,
     ffi::OsStr,
-    fs, io,
+    fs,
     mem::variant_count,
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
@@ -14,10 +18,15 @@ use cargo_metadata::{
     camino::{Utf8Path, Utf8PathBuf},
     Artifact, Message, TargetKind,
 };
-use flux_dev::Suite;
 use flux_sysroot::{
-    default_flux_sysroot_dir, SysrootCrate, SysrootManifest, FLUX_SYSROOT, SYSROOT_MANIFEST,
+    bin_dir, bin_path, default_flux_sysroot_dir,
+    dev::{default_flags, Suite},
+    install::{self, copy_file, create_dir, link_binaries, remove_path, replace_dir, sibling_path},
+    lib_dir, parse_toolchain_file, FluxVersion, SysrootCrate, SysrootManifest, FLUX_SYSROOT,
+    SYSROOT_MANIFEST,
 };
+
+use crate::solvers::BundleSolvers;
 
 xflags::xflags! {
     cmd xtask {
@@ -53,12 +62,20 @@ xflags::xflags! {
             /// Input file
             required input: PathBuf
         }
-        /// Install Flux binaries to `~/.cargo/bin` and precompiled libraries and driver to `~/.flux/sysroot`
+        /// Install the Flux sysroot (binaries and precompiled libraries) to `~/.flux/sysroot` and link
+        /// `flux` and `cargo-flux` from `~/.cargo/bin`
         cmd install {
             /// Select build profile for the `flux-driver`, either 'release', 'dev', or 'profiling'. Default 'release'
             optional --profile profile: Profile
             /// Do not install Flux libs or extern specs
             optional --no-extern-specs
+            /// Download prebuilt `fixpoint` and `z3` into the sysroot, if there are any for this platform
+            optional --bundle-solvers
+        }
+        /// Build a release archive of the Flux sysroot for this platform, with the solvers bundled
+        cmd dist {
+            /// Directory to write the archive to. Default `target/dist`
+            optional --out-dir dir: PathBuf
         }
         /// Uninstall Flux binaries and libraries
         cmd uninstall { }
@@ -66,6 +83,12 @@ xflags::xflags! {
         cmd build-sysroot { }
         /// Build the documentation
         cmd doc { }
+        /// Start blick, which runs Flux on programs and shows its checker trace in the browser. The
+        /// page can open the regression tests in `tests/tests`
+        cmd blick {
+            /// The port to listen on (on 127.0.0.1). Default 8765
+            optional --port port: u16
+        }
     }
 }
 
@@ -113,11 +136,25 @@ fn main() -> anyhow::Result<()> {
         }
     };
 
+    if cmd.offline {
+        // Inherited by every cargo we run, including the one `cargo-flux` runs to build the libraries.
+        // SAFETY: xtask is single-threaded, so nothing reads the environment concurrently.
+        unsafe { env::set_var("CARGO_NET_OFFLINE", "true") };
+        if matches!(&cmd.subcommand, XtaskCmd::Install(args) if args.bundle_solvers) {
+            return Err(anyhow!("`--bundle-solvers` needs to download the solvers, so it can't be used with `--offline`"));
+        }
+        if matches!(&cmd.subcommand, XtaskCmd::Dist(_)) {
+            return Err(anyhow!(
+                "`dist` needs to download the solvers, so it can't be used with `--offline`"
+            ));
+        }
+    }
+
     match cmd.subcommand {
         XtaskCmd::Test(args) => test(args, cmd.rust_fixpoint),
         XtaskCmd::LeanBench(args) => lean_bench(args, cmd.rust_fixpoint),
         XtaskCmd::Run(args) => run(args, cmd.rust_fixpoint),
-        XtaskCmd::Install(args) => install(&args, cmd.offline, cmd.rust_fixpoint),
+        XtaskCmd::Install(args) => install(&args, cmd.rust_fixpoint),
         XtaskCmd::Doc(args) => doc(args),
         XtaskCmd::BuildSysroot(_) => {
             let config = SysrootConfig {
@@ -125,12 +162,15 @@ fn main() -> anyhow::Result<()> {
                 rust_fixpoint: cmd.rust_fixpoint,
                 dst: local_sysroot_dir()?,
                 build_libs: BuildLibs { force: true, libs: FluxLib::ALL },
+                bundle_solvers: BundleSolvers::No,
             };
             install_sysroot(&config)?;
             Ok(())
         }
+        XtaskCmd::Dist(args) => dist::dist(&args, cmd.rust_fixpoint),
         XtaskCmd::Uninstall(_) => uninstall(),
         XtaskCmd::Expand(args) => expand(args),
+        XtaskCmd::Blick(args) => blick(&args),
     }
 }
 
@@ -168,6 +208,7 @@ fn test(args: Test, rust_fixpoint: bool) -> anyhow::Result<()> {
             rust_fixpoint,
             dst: dst.clone(),
             build_libs: BuildLibs { force: false, libs },
+            bundle_solvers: BundleSolvers::No,
         };
         let flux_driver = install_sysroot(&config)?;
         run_tests(&flux_driver, &dst, suite.name(), args.filter.as_deref(), args.fixpoint_timeout)?;
@@ -183,6 +224,7 @@ fn lean_bench(args: LeanBench, rust_fixpoint: bool) -> anyhow::Result<()> {
         rust_fixpoint,
         dst: local_sysroot_dir()?,
         build_libs: BuildLibs { force: false, libs: FluxLib::ALL },
+        bundle_solvers: BundleSolvers::No,
     };
     let flux_driver = install_sysroot(&config)?;
 
@@ -248,8 +290,7 @@ fn lean_bench(args: LeanBench, rust_fixpoint: bool) -> anyhow::Result<()> {
         }
 
         // Build rustc flags
-        let mut rustc_flags =
-            flux_dev::default_flags(&config.dst, SysrootManifest::extern_args(&config.dst));
+        let mut rustc_flags = default_flags(&config.dst, SysrootManifest::extern_args(&config.dst));
         rustc_flags.push("-Flean=emit".to_string());
         rustc_flags.push(format!("-Flean-dir={}", lean_dir.display()));
 
@@ -337,12 +378,12 @@ fn run_inner(
         rust_fixpoint,
         dst: local_sysroot_dir()?,
         build_libs,
+        bundle_solvers: BundleSolvers::No,
     };
 
     let flux_driver = install_sysroot(&config)?;
 
-    let mut rustc_flags =
-        flux_dev::default_flags(&config.dst, SysrootManifest::extern_args(&config.dst));
+    let mut rustc_flags = default_flags(&config.dst, SysrootManifest::extern_args(&config.dst));
     rustc_flags.extend(flags);
 
     Command::new(flux_driver)
@@ -352,32 +393,25 @@ fn run_inner(
         .run()
 }
 
-fn install(args: &Install, offline: bool, rust_fixpoint: bool) -> anyhow::Result<()> {
+fn install(args: &Install, rust_fixpoint: bool) -> anyhow::Result<()> {
     let libs = if args.no_extern_specs { &[FluxLib::FluxRs] } else { FluxLib::ALL };
     let config = SysrootConfig {
         profile: args.profile(),
         rust_fixpoint,
         dst: default_flux_sysroot_dir(),
         build_libs: BuildLibs { force: false, libs },
+        bundle_solvers: if args.bundle_solvers {
+            BundleSolvers::Yes { required: false }
+        } else {
+            BundleSolvers::No
+        },
     };
     install_sysroot(&config)?;
-    // Pass the toolchain explicitly, otherwise `cargo install` warns that the default toolchain
-    // was implicitly overridden.
-    Command::new("cargo")
-        .args_if_some(env::var("RUSTUP_TOOLCHAIN").ok(), |toolchain| [format!("+{toolchain}")])
-        .args(["install", "--path", "crates/flux-bin", "--force"])
-        .args_if(offline, ["--offline"])
-        .run()
+    link_binaries(&config.dst)
 }
 
 fn uninstall() -> anyhow::Result<()> {
-    Command::new("cargo")
-        .args(["uninstall", "-p", "flux-bin"])
-        .run()?;
-    let sysroot = default_flux_sysroot_dir();
-    eprintln!("$ rm -rf {}", sysroot.display());
-    remove_path(&sysroot)?;
-    Ok(())
+    install::uninstall(&default_flux_sysroot_dir())
 }
 
 fn doc(_args: Doc) -> anyhow::Result<()> {
@@ -386,6 +420,16 @@ fn doc(_args: Doc) -> anyhow::Result<()> {
         .env("RUSTDOCFLAGS", "-Zunstable-options --enable-index-page")
         .run()?;
     Ok(())
+}
+
+fn blick(args: &Blick) -> anyhow::Result<()> {
+    Command::new("cargo")
+        .args(["run", "--package", "blick"])
+        .arg("--")
+        .args_if_some(args.port, |port| ["--port".to_string(), port.to_string()])
+        // the regression tests, to open in the page
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/tests"))
+        .run()
 }
 
 fn build_binary(bin: &str, profile: Profile, rust_fixpoint: bool) -> anyhow::Result<Utf8PathBuf> {
@@ -407,6 +451,8 @@ struct SysrootConfig {
     /// Destination path for sysroot artifacts
     dst: PathBuf,
     build_libs: BuildLibs,
+    /// Whether to download prebuilt solvers into the sysroot
+    bundle_solvers: BundleSolvers,
 }
 
 struct BuildLibs {
@@ -464,19 +510,35 @@ impl FluxLib {
     }
 }
 
+/// Builds the sysroot in a staging directory next to `config.dst` and then replaces `config.dst`
+/// with it, so a failed build leaves the existing sysroot untouched.
 fn install_sysroot(config: &SysrootConfig) -> anyhow::Result<Utf8PathBuf> {
-    remove_path(&config.dst)?;
-    create_dir(&config.dst)?;
+    let staging = sibling_path(&config.dst, "new");
+    remove_path(&staging)?;
+    create_dir(&bin_dir(&staging))?;
+    create_dir(&lib_dir(&staging))?;
 
     let flux_driver = build_binary("flux-driver", config.profile, config.rust_fixpoint)?;
-    copy_file(&flux_driver, &config.dst)?;
+    copy_file(&flux_driver, bin_path(&staging, "flux-driver"))?;
+
+    // The libraries are built with `cargo-flux` using the staging sysroot, which needs a valid
+    // manifest to find the toolchain. Write one without crates now and add them once built.
+    let mut manifest = SysrootManifest {
+        toolchain: rust_toolchain()?,
+        version: flux_version(),
+        crates: BTreeMap::new(),
+    };
+    write_sysroot_toml(&manifest, &staging)?;
 
     let cargo_flux = build_binary("cargo-flux", config.profile, config.rust_fixpoint)?;
+    copy_file(&cargo_flux, bin_path(&staging, "cargo-flux"))?;
+    let flux = build_binary("flux", config.profile, config.rust_fixpoint)?;
+    copy_file(&flux, bin_path(&staging, "flux"))?;
 
     if config.build_libs.force {
         Command::new(&cargo_flux)
             .args(["flux", "clean"])
-            .env(FLUX_SYSROOT, &config.dst)
+            .env(FLUX_SYSROOT, &staging)
             .run()?;
     }
     let artifacts = Command::new(&cargo_flux)
@@ -488,29 +550,73 @@ fn install_sysroot(config: &SysrootConfig) -> anyhow::Result<Utf8PathBuf> {
                 .iter()
                 .flat_map(|lib| ["-p", lib.package_name()]),
         )
-        .env(FLUX_SYSROOT, &config.dst)
+        .env(FLUX_SYSROOT, &staging)
         .run_with_cargo_metadata()?;
-    let manifest = copy_artifacts(&artifacts, &config.dst)?;
-    write_sysroot_toml(&manifest, &config.dst)?;
+    manifest.crates = copy_artifacts(&artifacts, &lib_dir(&staging))?;
+    write_sysroot_toml(&manifest, &staging)?;
+
+    if let BundleSolvers::Yes { required } = config.bundle_solvers {
+        solvers::bundle(&staging, required)?;
+    }
+
+    replace_dir(&staging, &config.dst)?;
     Ok(flux_driver)
 }
 
-fn copy_artifacts(artifacts: &[Artifact], sysroot: &Path) -> anyhow::Result<SysrootManifest> {
-    let mut manifest = SysrootManifest::default();
+/// Version of the Flux sources, read from git when the sysroot is built.
+fn flux_version() -> FluxVersion {
+    FluxVersion {
+        sha: git(&["describe", "--always", "--dirty=*"]),
+        sha_full: git(&["describe", "--always", "--abbrev=0", "--dirty=*"]),
+        date: git(&["show", "-s", "--format=%cd", "--date=format:%Y-%m-%d", "HEAD"]),
+    }
+}
+
+/// Rust toolchain used to build the sysroot. When xtask runs through rustup, `RUSTUP_TOOLCHAIN`
+/// holds the active toolchain, whether it comes from `+toolchain` or `rust-toolchain.toml`.
+/// Otherwise, it's the one in `rust-toolchain.toml`.
+fn rust_toolchain() -> anyhow::Result<String> {
+    if let Ok(toolchain) = env::var("RUSTUP_TOOLCHAIN") {
+        return Ok(toolchain);
+    }
+    let path = workspace_root().join("rust-toolchain.toml");
+    let content = fs::read_to_string(&path)
+        .map_err(|err| anyhow!("failed to read `{}`: {err}", path.display()))?;
+    Ok(parse_toolchain_file(&content)?)
+}
+
+fn workspace_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
+}
+
+/// Runs git in the workspace root and returns its trimmed output, or `unknown` if it fails.
+fn git(args: &[&str]) -> String {
+    Command::new("git")
+        .args(args)
+        .current_dir(workspace_root())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map_or_else(|| "unknown".to_string(), |stdout| stdout.trim().to_string())
+}
+
+fn copy_artifacts(
+    artifacts: &[Artifact],
+    lib_dir: &Path,
+) -> anyhow::Result<BTreeMap<String, SysrootCrate>> {
+    let mut crates = BTreeMap::<String, SysrootCrate>::new();
     for artifact in artifacts {
         let Some(lib) = FluxLib::from_artifact(artifact) else { continue };
 
-        let entry = manifest
-            .crates
-            .entry(lib.target_name().to_string())
-            .or_default();
+        let entry = crates.entry(lib.target_name().to_string()).or_default();
         entry.extern_spec = lib.is_std_extern_spec();
 
         for filename in &artifact.filenames {
-            copy_artifact(artifact, filename, sysroot, entry)?;
+            copy_artifact(artifact, filename, lib_dir, entry)?;
         }
     }
-    Ok(manifest)
+    Ok(crates)
 }
 
 fn copy_artifact(
@@ -578,9 +684,6 @@ fn sysroot_file_name(artifact: &Artifact, filename: &Utf8Path) -> anyhow::Result
 }
 
 fn write_sysroot_toml(manifest: &SysrootManifest, sysroot: &Path) -> anyhow::Result<()> {
-    if manifest.crates.is_empty() {
-        return Ok(());
-    }
     let content = toml::to_string(manifest)?;
     let path = sysroot.join(SYSROOT_MANIFEST);
     eprintln!("$ write {}", path.display());
@@ -635,26 +738,6 @@ fn display_command(cmd: &Command) {
         eprint!(" {}", arg.display());
     }
     eprintln!();
-}
-
-fn copy_file<S: AsRef<Path>, D: AsRef<Path>>(src: S, dst: D) -> anyhow::Result<()> {
-    let src = src.as_ref();
-    let dst = dst.as_ref();
-    eprintln!("$ cp {} {}", src.display(), dst.display());
-
-    let mut _tmp;
-    let mut dst = dst;
-    if dst.is_dir() {
-        if let Some(file_name) = src.file_name() {
-            _tmp = dst.join(file_name);
-            dst = &_tmp;
-        }
-    }
-    std::fs::copy(src, dst).map_err(|err| {
-        anyhow!("failed to copy `{}` to `{}`: {err}", src.display(), dst.display())
-    })?;
-
-    Ok(())
 }
 
 trait CommandExt {
@@ -726,40 +809,5 @@ impl CommandExt for Command {
         check_status(child.wait()?)?;
 
         Ok(artifacts)
-    }
-}
-
-fn remove_path(path: &Path) -> anyhow::Result<()> {
-    match path.metadata() {
-        Ok(meta) => {
-            if meta.is_dir() { remove_dir_all(path) } else { fs::remove_file(path) }
-                .map_err(|err| anyhow!("failed to remove path `{}`: {err}", path.display()))
-        }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(anyhow!("failed to remove path `{}`: {err}", path.display())),
-    }
-}
-
-#[cfg(not(windows))]
-fn remove_dir_all(path: &Path) -> io::Result<()> {
-    std::fs::remove_dir_all(path)
-}
-
-// Copied from xshell
-#[cfg(windows)]
-fn remove_dir_all(path: &Path) -> io::Result<()> {
-    for _ in 0..99 {
-        if fs::remove_dir_all(path).is_ok() {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10))
-    }
-    fs::remove_dir_all(path)
-}
-
-fn create_dir(path: &Path) -> anyhow::Result<()> {
-    match fs::create_dir_all(path) {
-        Ok(()) => Ok(()),
-        Err(err) => Err(anyhow!("failed to create directory `{}`: {err}", path.display())),
     }
 }

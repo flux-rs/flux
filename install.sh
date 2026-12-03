@@ -1,28 +1,64 @@
-#!/usr/bin/env bash
-set -euo pipefail
-BIN="$HOME/.cargo/bin"; mkdir -p "$BIN"
+#!/bin/sh
+# Installs the latest prebuilt Flux:
+#
+#     curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/flux-rs/flux/main/install.sh | sh
+#
+# To install a given release instead, e.g., `nightly-2026-11-20`, pass `-s -- --to <tag>` to `sh`.
+#
+# The script downloads and extracts the release archive for this platform, and then runs
+# `cargo flux self install` from it, which does the actual installation. Once installed, Flux is
+# updated with `cargo flux self update`.
 
+set -eu
+
+RELEASES_URL="https://github.com/flux-rs/flux/releases/download"
+INSTALL_GUIDE_URL="https://flux-rs.github.io/flux/guide/install.html"
+
+err() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+need() {
+    command -v "$1" > /dev/null 2>&1 || err "$1 is required to install Flux${2:-}"
+}
+
+tag=nightly
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --to)
+            [ $# -ge 2 ] || err "--to needs a release tag, e.g., nightly-2026-11-20"
+            tag=$2
+            shift 2
+            ;;
+        *) err "unknown argument $1" ;;
+    esac
+done
+
+# Keep in sync with the `build` job of .github/workflows/nightly.yml.
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) Z3=x64-glibc; FP=fixpoint-x86_64-linux-gnu.tar.gz ;;
-  Darwin-arm64) Z3=arm64-osx; FP=fixpoint-aarch64-apple-darwin.tar.gz ;;
-  *) echo "no prebuilt z3+fixpoint for this platform" >&2; exit 1 ;;
+    Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+    Darwin-arm64) target=aarch64-apple-darwin ;;
+    MINGW* | MSYS* | CYGWIN*) err "use install.ps1 in PowerShell to install Flux on Windows, see $INSTALL_GUIDE_URL" ;;
+    *) err "there are no Flux releases for $(uname -s) $(uname -m), see $INSTALL_GUIDE_URL to build it from source" ;;
 esac
 
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+# The Linux release is built against glibc. Detected like rustup-init.sh does.
+if [ "$(uname -s)" = Linux ] && ldd --version 2>&1 | grep -q musl; then
+    err "Linux distributions based on musl, e.g., Alpine, are not supported, see $INSTALL_GUIDE_URL"
+fi
 
-# z3 (latest release)
-url=$(curl -fsSL https://api.github.com/repos/Z3Prover/z3/releases/latest \
-      | grep -o "https://[^\"]*-$Z3[^\"]*\.zip" | head -1)
-curl -fsSL "$url" -o "$tmp/z3.zip"
-unzip -qo "$tmp/z3.zip" -d "$tmp"
-install -m755 "$tmp"/z3-*/bin/z3 "$BIN/z3"
+need curl
+need tar
+need rustup ", see https://rustup.rs"
 
-# fixpoint (nightly prebuilt)
-curl -fsSL "https://github.com/ucsd-progsys/liquid-fixpoint/releases/download/nightly/$FP" | tar xz -C "$BIN"
-chmod +x "$BIN/fixpoint"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 
-# flux (from source)
-git clone --depth 1 https://github.com/flux-rs/flux "$tmp/flux"
-( cd "$tmp/flux" && cargo xtask install )
+archive="flux-$target.tar.gz"
+echo "Downloading $RELEASES_URL/$tag/$archive"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$tmp/$archive" "$RELEASES_URL/$tag/$archive" ||
+    err "failed to download the release $tag, the releases are listed in https://github.com/flux-rs/flux/releases"
+tar -xzf "$tmp/$archive" -C "$tmp"
 
-echo "done: $("$BIN/z3" --version); fixpoint+flux in $BIN"
+"$tmp/sysroot/bin/cargo-flux" flux self install

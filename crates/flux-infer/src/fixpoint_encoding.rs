@@ -549,8 +549,8 @@ type ConstMap<'tcx> = FxIndexMap<ConstKey<'tcx>, fixpoint::ConstDecl>;
 pub(crate) enum ConstKey<'tcx> {
     RustConst(DefId),
     /// An instantiation of an assoc-constant: uses GenericArgs (generic arguments) to get per-instance fixpoint constants.
-    AssocConst(DefId, rustc_middle::ty::GenericArgsRef<'tcx>),
-    Alias(FluxDefId, rustc_middle::ty::GenericArgsRef<'tcx>),
+    AssocConst(DefId, rustc_middle::ty::GenericArgs<'tcx>),
+    Alias(FluxDefId, rustc_middle::ty::GenericArgs<'tcx>),
     Lambda(Lambda),
     PrimOp(rty::BinOp),
     Cast(rty::Sort, rty::Sort),
@@ -1020,7 +1020,15 @@ where
             return Ok(result.clone());
         }
         let result = metrics::time_it(TimingKind::FixpointQuery(def_id, kind), || {
-            task.run(config::fixpoint_timeout())
+            let solver = match task.solver {
+                liquid_fixpoint::SmtSolver::Z3 => config::z3_path(),
+                liquid_fixpoint::SmtSolver::CVC5 => config::cvc5_path(),
+            };
+            task.run(
+                config::fixpoint_timeout(),
+                config::fixpoint_path().as_deref(),
+                solver.as_deref(),
+            )
         })?;
 
         if config::is_cache_enabled() {

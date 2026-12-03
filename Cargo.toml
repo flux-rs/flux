@@ -1,6 +1,6 @@
 [workspace]
 default-members = ["crates/*", "xtask"]
-members = ["crates/*", "flux-dev", "lib/*", "tests", "xtask"]
+members = ["blick", "crates/*", "lib/*", "tests", "xtask"]
 resolver = "2"
 
 [workspace.package]
@@ -8,7 +8,6 @@ edition = "2024"
 
 [workspace.dependencies]
 flux-arc-interner = { path = "./crates/flux-arc-interner", version = "0.1.0" }
-flux-dev = { path = "./flux-dev", version = "0.1.0" }
 flux-sysroot = { path = "./crates/flux-sysroot", version = "0.1.0" }
 flux-common = { path = "./crates/flux-common", version = "0.1.0" }
 flux-config = { path = "./crates/flux-config", version = "0.1.0" }
@@ -28,7 +27,7 @@ liquid-fixpoint = { path = "./lib/liquid-fixpoint", version = "0.1.0", features 
     "nightly",
 ] }
 
-anstream = "0.6.21"
+anstream = "1.0.0"
 anstyle = "1.0.13"
 anyhow = "1.0.97"
 bumpalo = "3.17.0"
@@ -38,19 +37,24 @@ clap = { version = "4.5", features = ["derive"] }
 dashmap = { version = "5.5.3", features = ["raw-api"] }
 derive-where = "1.2.7"
 ena = "0.14.3"
+flate2 = "1"
 globset = "0.4"
 hashbrown = "0.14.5"
 home = "0.5.11"
 indexmap = "2.12.0"
-itertools = "0.14.0"
+itertools = "0.15.0"
 pad-adapter = "0.1.1"
 regex = "1.10"
 rustc-hash = "2.1.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
 tempfile = "3.19.1"
-toml = "0.9"
+toml = "1.2"
 toposort-scc = "0.5.4"
+# We don't use `#[instrument]`, so skip the default `attributes` feature.
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 walkdir = "2.5"
 
 [workspace.lints.rust]

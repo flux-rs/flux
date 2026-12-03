@@ -4,9 +4,15 @@ target
 *.dot
 log
 sysroot/
+sysroot.new/
+sysroot.old/
 fixpoint
 
 .DS_Store
 fixpoint
 *.log
 mir_dump
+
+# Python
+__pycache__/
+*.pyc

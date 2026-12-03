@@ -2,54 +2,63 @@
 
 You can install and then run Flux either on a single file or on an entire crate.
 
-## Quick Install (Linux / macOS)
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/flux-rs/flux/main/install.sh | bash
-```
-
-## Requirements
-
-- [rustup](https://rustup.rs/)
-
-  Rustup is required because Flux needs access to the source code of the Rust compiler, which we grab from rustup.
-
-- [liquid-fixpoint](https://github.com/ucsd-progsys/liquid-fixpoint)
-
-  Nightly binary builds are avilable on [GitHub Releases](https://github.com/ucsd-progsys/liquid-fixpoint/releases/tag/nightly). If there is no binary available
-  for your platform, you will need to [build it from source](https://github.com/ucsd-progsys/liquid-fixpoint?tab=readme-ov-file#how-to-build-and-install).
-
-- [z3](https://github.com/Z3Prover/z3) 4.15 or later
-
-  You can download a binary for your platform from [Z3 GitHub Releases](https://github.com/Z3Prover/z3/releases). We recommend downloading the latest version, but older version should also work.
-
-**Note:**
-Make sure that the `liquid-fixpoint` and `z3` binaries are in your `$PATH`.
-
 ## Install
 
-The only way to use Flux is to build it from source.
+There are prebuilt releases of Flux for x86_64 Linux, aarch64 macOS, and x86_64 Windows. On other
+platforms, you can [build Flux from source](#building-from-source).
 
-First you need to clone the repository
+On Linux and macOS, run
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/flux-rs/flux/main/install.sh | sh
+```
+
+On Windows, run the following in PowerShell
+
+```powershell
+irm https://raw.githubusercontent.com/flux-rs/flux/main/install.ps1 | iex
+```
+
+This installs the latest release of Flux: the Flux sysroot (the binaries, precompiled libraries,
+and solvers) to `$HOME/.flux/sysroot`, and the Rust toolchain it needs with rustup. It also links
+two binaries, `flux` and `cargo-flux`, from your cargo home (`$HOME/.cargo/bin`).
+
+### Updating and Uninstalling
+
+To update Flux to the latest release, run
+
+```bash
+cargo flux self update
+```
+
+A release is published for every commit to the `main` branch. A copy of the latest one is kept for
+each day as `nightly-yyyy-mm-dd`, for the last 30 days. To install one of them, e.g., to go back to a
+version that worked for you, run
+
+```bash
+cargo flux self update --to nightly-2026-11-20
+```
+
+To uninstall Flux, run `cargo flux self uninstall`. This leaves your
+[configuration](#flux-home) and the Rust toolchain alone.
+
+### Building from Source
+
+To build from source
 
 ```bash
 git clone https://github.com/flux-rs/flux
 cd flux
+cargo xtask install --bundle-solvers
 ```
 
-To build the source you need a nightly version of `rustc`.
-We pin the version using a [toolchain file](https://github.com/flux-rs/flux/blob/main/rust-toolchain.toml) (more info [here](https://rust-lang.github.io/rustup/overrides.html#the-toolchain-file)).
-If you are using `rustup`, no special action is needed as it should install the correct `rustc` version and components based on the information on that file.
+With `--bundle-solvers`, the installation also downloads liquid-fixpoint and z3 
+into the sysroot if there are prebuilt binaries for your platform.
+Flux looks up any solver that isn't downloaded in your `$PATH`. 
+On other platforms, install them yourself: [build liquid-fixpoint from source](https://github.com/ucsd-progsys/liquid-fixpoint?tab=readme-ov-file#how-to-build-and-install) and download z3 from [Z3 GitHub Releases](https://github.com/Z3Prover/z3/releases). 
+Make sure that the `fixpoint` and `z3` binaries are in your `$PATH`.
 
-Next, run the following to build and install `flux` binaries
-
-```bash
-cargo xtask install
-```
-
-This will install two binaries `flux` and `cargo-flux` in your cargo home. These two binaries should be used
-respectively to run Flux on either a single file or on a project using cargo. The installation process will
-also copy the Flux sysroot (the driver and precompiled libraries) to `$HOME/.flux/sysroot`.
+Run `cargo xtask uninstall` to uninstall it.
 
 ## Flux Home
 
@@ -58,10 +67,11 @@ The Flux home is the directory `$HOME/.flux`. Its location can be changed by set
 
 - `config.toml` — Your personal [configuration](../reference/config.md), which applies to every
   invocation of `cargo flux`. It is never modified by Flux.
-- `sysroot/` — The Flux sysroot, i.e., `flux-driver` and the precompiled Flux libraries. It is
-  managed by `cargo xtask install` and `cargo xtask uninstall`, which replace or remove the whole
-  directory, so it is safe to delete. Use the `FLUX_SYSROOT` environment variable to use a sysroot
-  in a different location.
+- `sysroot/` — The Flux sysroot. It contains the binaries (`bin/flux`, `bin/cargo-flux` and
+  `bin/flux-driver`), the precompiled Flux libraries (`lib/`), and a manifest (`sysroot.toml`)
+  recording the Flux version and the Rust toolchain it was built with. It is managed by
+  `cargo flux self` and `cargo xtask install`, which replace or remove the whole directory.
+  Use the `FLUX_SYSROOT` environment variable to use a sysroot in a different location.
 
 ## Running on a package: `cargo-flux`
 
@@ -176,14 +186,14 @@ thing).
 
 Read [these chapters](SUMMARY.md#learn) to learn more about what you specify and verify with `flux`.
 
-## A note about the flux-driver binary
+## Configuration
 
-The `flux-driver` binary is a [rustc
-driver](https://rustc-dev-guide.rust-lang.org/rustc-driver.html?highlight=driver#the-rustc-driver-and-interface)
-(similar to how clippy works) meaning it uses rustc as a library to "drive"
-compilation performing additional analysis along the way. Running the binary
-requires dynamically linking a correct version of `librustc`. Thus, to avoid the
-hassle you should never execute it directly. Instead, use `flux` or `cargo-flux`.
+A package is configured in two places:
+
+- The `[package.metadata.flux]` table in `Cargo.toml` describes properties of the crate, i.e.,
+  _what_ is verified. See [The Manifest Format](../reference/manifest.md).
+- `.flux/config.toml` files control _how_ `cargo flux` runs, e.g., caching, timeouts or extra
+  output. See [Configuration](../reference/config.md).
 
 ## Editor Support
 
@@ -203,47 +213,3 @@ Add this to the workspace settings i.e. `.vscode/settings.json`
   ]
 }
 ```
-
-**Note:** Make sure to edit the paths in the above snippet to point to the correct locations on your machine.
-
-## Configuration
-
-A package is configured in two places:
-
-- The `[package.metadata.flux]` table in `Cargo.toml` describes properties of the crate, i.e.,
-  _what_ is verified. See [The Manifest Format](../reference/manifest.md).
-- `.flux/config.toml` files control _how_ `cargo flux` runs, e.g., caching, timeouts or extra
-  output. See [Configuration](../reference/config.md).
-
-### Flux Flags
-
-The `flux` binary accepts configuration flags in the format `-Fname=value`. For boolean flags, the
-`value` can be one of `y`, `yes`, `on`, `true`, `n`, `no`, `off`, `false`. Alternatively, the `value`
-can be omitted which will default to `true`. For example, to set the solver to `cvc5` and enable
-qualifier scraping:
-
-```console
-flux -Fsolver=cvc5 -Fscrape-quals path/to/file.rs
-```
-
-For all available flags, see <https://flux-rs.github.io/flux/doc/flux_config/flags/struct.Flags.html>
-
-When running `cargo flux`, flags defined in the `FLUXFLAGS` environment variable are passed to all
-packages checked by Flux, for example, to print timing information:
-
-```console
-FLUXFLAGS="-Ftimings" cargo flux
-```
-
-See [how flags are combined](../reference/config.md#how-flags-are-combined) for how these flags
-interact with the manifest and the configuration files.
-
-### Verbose Flag
-
-One particularly useful flag is
-
-```console
-FLUXFLAGS="-Fflux-verbose" cargo flux
-```
-
-This will make flux print out a log of what it is upto, e.g. the name of the last function checked. This is helpful, e.g. if flux ICEs (hits an internal error), so you can see _which_ function's code caused the issue, so you might mark it as `trusted`, so flux can skip checking its body, and hence, live to fight another day...
