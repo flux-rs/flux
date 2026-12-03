@@ -2,7 +2,7 @@
 
 extern crate rustc_driver;
 
-use std::{env, io, process::ExitCode};
+use std::{env, fs, io, panic, process::ExitCode};
 
 use flux_config::{
     self as config,
@@ -19,7 +19,15 @@ fn main() -> ExitCode {
         return rustc_driver::main();
     }
 
-    match run() {
+    // Ordinary diagnostics are handled by catch_fatal_errors inside run().
+    // Report only panics that escape verification, then preserve the original unwind.
+    let result = panic::catch_unwind(run).unwrap_or_else(|payload| {
+        if let Some(path) = env::var_os(config::FLUX_CRASH_MARKER) {
+            let _ = fs::File::create_new(path);
+        }
+        panic::resume_unwind(payload)
+    });
+    match result {
         Ok(exit_code) => exit_code,
         Err(err) => {
             eprintln!("error: {err}");

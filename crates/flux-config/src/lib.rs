@@ -3,6 +3,9 @@ pub use toml::Value;
 use tracing::Level;
 pub mod flags;
 
+/// Per-invocation marker used to report a verifier panic to cargo-flux.
+pub const FLUX_CRASH_MARKER: &str = "FLUX_CRASH_MARKER";
+
 use std::{
     fmt,
     io::Read,
