@@ -11,6 +11,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the runs of its older commits, so they don't keep holding
+# runners (macOS ones are scarce). Pushes to main get a group of their own, so every commit on main
+# is still tested and nightly.yml keeps seeing them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   tests:
     strategy:
@@ -88,10 +95,7 @@ jobs:
           cargo flux -p cortexm -p rv32i
 
   lean-demo:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
