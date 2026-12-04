@@ -399,7 +399,7 @@ impl<'genv, 'tcx> CrateResolver<'genv, 'tcx> {
 
     fn resolve_trait_item(
         &mut self,
-        item: &surface::TraitItemFn,
+        item: &surface::TraitItem,
         item_id: MaybeExternId<OwnerId>,
     ) -> Result {
         ItemResolver::run(self, item_id, |vis| vis.visit_trait_item(item))?;
@@ -409,7 +409,7 @@ impl<'genv, 'tcx> CrateResolver<'genv, 'tcx> {
 
     fn resolve_impl_item(
         &mut self,
-        item: &surface::ImplItemFn,
+        item: &surface::ImplItem,
         item_id: MaybeExternId<OwnerId>,
     ) -> Result {
         ItemResolver::run(self, item_id, |vis| vis.visit_impl_item(item))?;
@@ -1552,12 +1552,12 @@ impl surface::visit::Visitor<'_> for ItemResolver<'_, '_, '_> {
         surface::visit::walk_item(self, item);
     }
 
-    fn visit_trait_item(&mut self, item: &surface::TraitItemFn) {
+    fn visit_trait_item(&mut self, item: &surface::TraitItem) {
         self.resolve_attrs(item.node_id, &item.attrs);
         surface::visit::walk_trait_item(self, item);
     }
 
-    fn visit_impl_item(&mut self, item: &surface::ImplItemFn) {
+    fn visit_impl_item(&mut self, item: &surface::ImplItem) {
         self.resolve_attrs(item.node_id, &item.attrs);
         surface::visit::walk_impl_item(self, item);
     }

@@ -69,7 +69,7 @@ impl<'genv> RustItemCtxt<'_, 'genv, '_> {
         let generics = self.lift_generics_inner(hir_trait_item.generics);
         let kind = match hir_trait_item.kind {
             hir::TraitItemKind::Fn(fn_sig, ..) => fhir::TraitItemKind::Fn(self.lift_fn_sig(fn_sig)),
-            hir::TraitItemKind::Const(..) => fhir::TraitItemKind::Const,
+            hir::TraitItemKind::Const(..) => fhir::TraitItemKind::Const(None),
             hir::TraitItemKind::Type(..) => fhir::TraitItemKind::Type,
         };
         fhir::TraitItem { owner_id: self.owner, generics, kind }
@@ -83,7 +83,7 @@ impl<'genv> RustItemCtxt<'_, 'genv, '_> {
         let generics = self.lift_generics_inner(hir_impl_item.generics);
         let kind = match hir_impl_item.kind {
             hir::ImplItemKind::Fn(fn_sig, ..) => fhir::ImplItemKind::Fn(self.lift_fn_sig(fn_sig)),
-            hir::ImplItemKind::Const(..) => fhir::ImplItemKind::Const,
+            hir::ImplItemKind::Const(..) => fhir::ImplItemKind::Const(None),
             hir::ImplItemKind::Type(..) => fhir::ImplItemKind::Type,
         };
         fhir::ImplItem { owner_id: self.owner, generics, kind }

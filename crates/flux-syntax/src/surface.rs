@@ -194,16 +194,27 @@ pub enum ItemKind {
     Mod,
 }
 
-pub struct TraitItemFn {
+pub struct TraitItem {
     pub attrs: Vec<Attr>,
-    pub sig: Option<FnSig>,
+    pub kind: TraitItemKind,
     pub node_id: NodeId,
 }
 
-pub struct ImplItemFn {
+pub enum TraitItemKind {
+    Fn(Option<FnSig>),
+    /// A `#[flux::constant]` annotation on a trait constant, giving the value of its default.
+    Const(ConstantInfo),
+}
+
+pub struct ImplItem {
     pub attrs: Vec<Attr>,
-    pub sig: Option<FnSig>,
+    pub kind: ImplItemKind,
     pub node_id: NodeId,
+}
+
+pub enum ImplItemKind {
+    Fn(Option<FnSig>),
+    Const(ConstantInfo),
 }
 
 #[derive(Debug)]
