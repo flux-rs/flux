@@ -29,6 +29,8 @@ jobs:
           # The bundled z3 needs glibc 2.39, so the Linux archive is built with it too.
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
           # Pinned rather than `macos-latest`, so the release build doesn't change when GitHub moves it.
           - target: aarch64-apple-darwin
             os: macos-15

@@ -17,6 +17,10 @@ runs:
           ZIP="cvc5-Linux-x86_64-static.zip"
           URL="https://github.com/cvc5/cvc5/releases/download/$VERSION/$ZIP"
           DIR="cvc5-Linux-x86_64-static"
+        elif [ "$OS" = "Linux" ] && { [ "$ARCH" = "arm64" ] || [ "$ARCH" = "aarch64" ]; }; then
+          ZIP="cvc5-Linux-arm64-static.zip"
+          URL="https://github.com/cvc5/cvc5/releases/download/$VERSION/$ZIP"
+          DIR="cvc5-Linux-arm64-static"
         elif [ "$OS" = "Darwin" ] && [ "$ARCH" = "x86_64" ]; then
           ZIP="cvc5-macos-x86_64-static.zip"
           URL="https://github.com/cvc5/cvc5/releases/download/$VERSION/$ZIP"
