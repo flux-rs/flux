@@ -11,6 +11,8 @@ runs:
         ARCH=$(uname -m)
         if [ "$OS" = "Linux" ] && [ "$ARCH" = "x86_64" ]; then
           NAME="fixpoint-x86_64-linux-gnu.tar.gz"
+        elif [ "$OS" = "Linux" ] && { [ "$ARCH" = "arm64" ] || [ "$ARCH" = "aarch64" ]; }; then
+          NAME="fixpoint-aarch64-linux-gnu.tar.gz"
         elif [ "$OS" = "Darwin" ] && [ "$ARCH" = "x86_64" ]; then
           NAME="fixpoint-x86_64-apple-darwin.tar.gz"
         elif [ "$OS" = "Darwin" ] && { [ "$ARCH" = "arm64" ] || [ "$ARCH" = "aarch64" ]; }; then

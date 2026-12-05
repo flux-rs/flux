@@ -35,6 +35,7 @@ const Z3: Solver = Solver { bundled: install::Z3, archive_url: z3_archive_url };
 fn fixpoint_archive_url() -> Option<String> {
     let asset = match (env::consts::OS, env::consts::ARCH) {
         ("linux", "x86_64") => "fixpoint-x86_64-linux-gnu.tar.gz",
+        ("linux", "aarch64") => "fixpoint-aarch64-linux-gnu.tar.gz",
         ("macos", "aarch64") => "fixpoint-aarch64-apple-darwin.tar.gz",
         ("windows", "x86_64") => "fixpoint-x86_64-pc-windows.zip",
         _ => return None,
@@ -51,6 +52,7 @@ fn z3_archive_url() -> Option<String> {
     let platform = match (env::consts::OS, env::consts::ARCH) {
         // Only the platforms with a prebuilt fixpoint, see `fixpoint_archive_url`
         ("linux", "x86_64") => "x64-glibc-2.39",
+        ("linux", "aarch64") => "arm64-glibc-2.34",
         ("macos", "aarch64") => "arm64-osx-13.7.6",
         ("windows", "x86_64") => "x64-win",
         _ => return None,
