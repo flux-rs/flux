@@ -134,7 +134,7 @@ fn callees_in_body<'tcx>(
     let mut call_sites = Vec::new();
 
     for (bb, bb_data) in body.basic_blocks.iter_enumerated() {
-        let terminator = bb_data.terminator();
+        let terminator = &bb_data.terminator;
         let location = Location { block: bb, statement_index: bb_data.statements.len() };
 
         let kind = match &terminator.kind {

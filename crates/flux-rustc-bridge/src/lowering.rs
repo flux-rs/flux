@@ -214,11 +214,7 @@ impl<'sess, 'tcx> MirLoweringCtxt<'_, 'sess, 'tcx> {
                 .iter()
                 .map(|stmt| self.lower_statement(stmt))
                 .try_collect()?,
-            terminator: data
-                .terminator
-                .as_ref()
-                .map(|terminator| self.lower_terminator(terminator))
-                .transpose()?,
+            terminator: self.lower_terminator(&data.terminator)?,
             is_cleanup: data.is_cleanup,
         };
         Ok(data)
