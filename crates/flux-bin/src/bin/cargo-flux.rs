@@ -76,6 +76,14 @@ fn run(cargo_flux_cmd: CargoFluxCommand) -> anyhow::Result<i32> {
     let status = cargo_command.status()?;
     if crash_marker.is_file() {
         eprintln!("cargo-flux: Flux crashed during verification");
+        if let Ok(file) = std::fs::File::open(crash_marker)
+            && let Ok(site) = serde_json::from_reader::<_, flux_config::CrashLocation>(file)
+        {
+            eprintln!(
+                "  while checking `{}` at {}:{}:{}",
+                site.function, site.file, site.line, site.column
+            );
+        }
     }
     Ok(status.code().unwrap_or(EXIT_ERR))
 }

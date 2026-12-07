@@ -189,7 +189,9 @@ pub fn check_fn(
             .instantiate_identity();
         let poly_sig = rty::auto_strong(genv, def_id, poly_sig);
 
-        check_body(genv, cache, def_id, &poly_sig)
+        flux_common::bug::trace_check(genv.tcx(), def_id, || {
+            check_body(genv, cache, def_id, &poly_sig)
+        })
     })?;
 
     dbg::check_fn_span!(genv.tcx(), def_id).in_scope(|| Ok(()))

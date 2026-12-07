@@ -6,6 +6,14 @@ pub mod flags;
 /// Per-invocation marker used to report a verifier panic to cargo-flux.
 pub const FLUX_CRASH_MARKER: &str = "FLUX_CRASH_MARKER";
 
+#[derive(serde::Serialize, Deserialize)]
+pub struct CrashLocation {
+    pub function: String,
+    pub file: String,
+    pub line: usize,
+    pub column: usize,
+}
+
 use std::{
     fmt,
     io::Read,

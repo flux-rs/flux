@@ -23,7 +23,11 @@ fn main() -> ExitCode {
     // Report only panics that escape verification, then preserve the original unwind.
     let result = panic::catch_unwind(run).unwrap_or_else(|payload| {
         if let Some(path) = env::var_os(config::FLUX_CRASH_MARKER) {
-            let _ = fs::File::create_new(path);
+            if let Ok(file) = fs::File::create_new(path)
+                && let Some(location) = flux_common::bug::take_crash()
+            {
+                let _ = serde_json::to_writer(file, &location);
+            }
         }
         panic::resume_unwind(payload)
     });
