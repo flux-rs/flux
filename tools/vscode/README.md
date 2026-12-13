@@ -31,7 +31,10 @@ $ code --install-extension flux-checker-*.vsix
 ## Usage
 
 1. Open a Rust project with Flux annotations
-2. Use the command palette: **"Toggle Flux View"**
+2. Use the command palette to control the Flux view panel:
+   - **"Toggle Flux View"**: Toggle the Flux view panel on or off
+   - **"Display Flux View"**: Show the Flux view panel
+   - **"Hide Flux View"**: Hide the Flux view panel while keeping Flux checking active in the background
 3. Configure checking mode using the four-state switch:
    - **All**: Check entire crate
    - **Mod**: Check current file only
@@ -57,7 +60,7 @@ This extension is part of the [Flux project](https://github.com/flux-rs/flux). C
 
 MIT
 
-You can then **enable** the extension by runnning the `Toggle Flux View` command in the command palette.
+You can control the Flux view panel by running `Toggle Flux View`, `Display Flux View`, or `Hide Flux View` in the command palette (Flux mode remains active even when the panel is hidden).
 
 ## Features
 

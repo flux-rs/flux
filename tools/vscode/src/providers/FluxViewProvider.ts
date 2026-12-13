@@ -79,7 +79,11 @@ export class FluxViewProvider implements vscode.WebviewViewProvider {
         private readonly _infoProvider: InfoProvider
     ) { }
 
-    private show() {
+    public show() {
+        if (this._panel) {
+            this._panel.reveal(vscode.ViewColumn.Beside);
+            return;
+        }
         const panel = vscode.window.createWebviewPanel(
             "FluxInfoView",
             "Flux",
@@ -127,7 +131,7 @@ export class FluxViewProvider implements vscode.WebviewViewProvider {
         this.updateView();
     }
 
-    private hide() {
+    public hide() {
         if (this._panel) {
             this._panel.dispose();
             this._panel = undefined;
