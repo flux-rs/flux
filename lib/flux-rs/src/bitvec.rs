@@ -195,7 +195,7 @@ impl Sub for BV32 {
     #[trusted]
     #[sig(fn(BV32[@val1], BV32[@val2]) -> BV32[bv_sub(val1, val2)])]
     fn sub(self, rhs: Self) -> BV32 {
-        BV32(self.0.wrapping_add(!rhs.0))
+        BV32(self.0.wrapping_sub(rhs.0))
     }
 }
 
@@ -205,7 +205,7 @@ impl Rem for BV32 {
     #[trusted]
     #[sig(fn(BV32[@val1], BV32[@val2]) -> BV32[bv_urem(val1, val2)])]
     fn rem(self, rhs: Self) -> BV32 {
-        BV32(self.0 & rhs.0)
+        BV32(self.0.checked_rem(rhs.0).unwrap_or(self.0))
     }
 }
 
@@ -408,7 +408,7 @@ impl Sub for BV8 {
     #[trusted]
     #[sig(fn(BV8[@val1], BV8[@val2]) -> BV8[bv_sub(val1, val2)])]
     fn sub(self, rhs: Self) -> BV8 {
-        BV8(self.0.wrapping_add(!rhs.0))
+        BV8(self.0.wrapping_sub(rhs.0))
     }
 }
 
@@ -418,7 +418,7 @@ impl Rem for BV8 {
     #[trusted]
     #[sig(fn(BV8[@val1], BV8[@val2]) -> BV8[bv_urem(val1, val2)])]
     fn rem(self, rhs: Self) -> BV8 {
-        BV8(self.0 & rhs.0)
+        BV8(self.0.checked_rem(rhs.0).unwrap_or(self.0))
     }
 }
 
