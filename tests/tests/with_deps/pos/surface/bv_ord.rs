@@ -30,7 +30,7 @@ impl Sub for BV32 {
     #[flux_rs::trusted]
     #[flux_rs::sig(fn (BV32[@val1], BV32[@val2]) -> BV32[bv_sub(val1, val2)])]
     fn sub(self, rhs: Self) -> BV32 {
-        BV32(self.0.wrapping_add(!rhs.0))
+        BV32(self.0.wrapping_sub(rhs.0))
     }
 }
 
