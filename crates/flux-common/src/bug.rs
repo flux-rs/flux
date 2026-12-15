@@ -26,7 +26,12 @@ thread_local! {
 
 /// Keep the active portion of the FLUX checking trace. A completed check
 /// cannot be responsible for a later panic in another function.
-pub fn trace_check<R>(tcx: TyCtxt, id: LocalDefId, check: impl FnOnce() -> R) -> R {
+pub fn trace_check<R>(
+    tcx: TyCtxt,
+    id: LocalDefId,
+    hint: config::TrustHint,
+    check: impl FnOnce() -> R,
+) -> R {
     if std::env::var_os(config::FLUX_CRASH_MARKER).is_none() {
         return check();
     }
@@ -39,7 +44,7 @@ pub fn trace_check<R>(tcx: TyCtxt, id: LocalDefId, check: impl FnOnce() -> R) ->
         if let Ok(mut crash) = CRASH.lock()
             && crash.is_none()
         {
-            *crash = CHECKING.with_borrow(|stack| locate_crash(tcx, stack, diagnostic));
+            *crash = CHECKING.with_borrow(|stack| locate_crash(tcx, stack, diagnostic, hint));
         }
     }
     CHECKING.with_borrow_mut(|stack| stack.pop());
@@ -50,6 +55,7 @@ fn locate_crash(
     tcx: TyCtxt,
     stack: &[LocalDefId],
     diagnostic: Option<Span>,
+    hint: config::TrustHint,
 ) -> Option<config::CrashLocation> {
     // Like Beaker thaw, prefer the function enclosing the ICE span, then
     // walk the pre-panic trace backwards for a usable local definition.
@@ -63,6 +69,7 @@ fn locate_crash(
             .min_by_key(|(size, _)| *size)
             .map(|(_, id)| id)
     });
+    let mut hint = Some(hint);
     let sm = tcx.sess.source_map();
     enclosing
         .into_iter()
@@ -79,6 +86,8 @@ fn locate_crash(
                 file: sm.filename_for_diagnostics(&source.name).to_string(),
                 line,
                 column,
+                // Only suggest skipping the body that was actively being checked.
+                trust_hint: hint.take().filter(|_| stack.last() == Some(&id)),
             })
         })
 }

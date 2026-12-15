@@ -12,6 +12,13 @@ pub struct CrashLocation {
     pub file: String,
     pub line: usize,
     pub column: usize,
+    pub trust_hint: Option<TrustHint>,
+}
+
+#[derive(serde::Serialize, Deserialize)]
+pub enum TrustHint {
+    Add,
+    Replace,
 }
 
 use std::{

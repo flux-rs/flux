@@ -83,6 +83,21 @@ fn run(cargo_flux_cmd: CargoFluxCommand) -> anyhow::Result<i32> {
                 "  while checking `{}` at {}:{}:{}",
                 site.function, site.file, site.line, site.column
             );
+            if let Some(hint) = site.trust_hint {
+                let action = match hint {
+                    flux_config::TrustHint::Add => {
+                        "insert this attribute immediately before the function"
+                    }
+                    flux_config::TrustHint::Replace => "replace the existing trust annotation with",
+                };
+                eprintln!(
+                    "  help: to skip verification of `{}` at {}:{}:{}, {action}:",
+                    site.function, site.file, site.line, site.column,
+                );
+                eprintln!(
+                    r#"    #[cfg_attr(flux, flux::trusted(reason = "work around a Flux crash"))]"#
+                );
+            }
         }
     }
     Ok(status.code().unwrap_or(EXIT_ERR))
