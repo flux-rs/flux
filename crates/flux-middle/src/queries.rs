@@ -1124,8 +1124,7 @@ impl<'genv, 'tcx> Queries<'genv, 'tcx> {
                     let mut poly_sig = genv
                         .lower_fn_sig(def_id)?
                         .skip_binder()
-                        .refine(&Refiner::default_for_item(genv, def_id)?)?
-                        .hoist_input_binders();
+                        .refine(&Refiner::default_for_item(genv, def_id)?)?;
                     if genv.is_fn_call(def_id) {
                         let fn_once_id = tcx.require_lang_item(LangItem::FnOnce, DUMMY_SP);
 
@@ -1143,24 +1142,6 @@ impl<'genv, 'tcx> Queries<'genv, 'tcx> {
                             fn_sig.no_panic = Expr::alias(alias_reft, List::empty());
                             fn_sig
                         });
-                    }
-
-                    // We only will add weak kvars if
-                    //   0. If suggestions are enabled.
-                    //   1. There are no weak kvars already
-                    //   2. The function does NOT have a `#[no_suggestions]` annotation
-                    //      in its parent. (checked below)
-                    if config::suggestions() && genv.weak_kvars_for(def_id).is_none() {
-                        // We only will add weak kvars to specs that are
-                        // available locally (also enforced in fixpoint_encoding
-                        // --- this check is perhaps redundant).
-                        match genv.resolve_id(def_id).as_maybe_extern() {
-                            Some(maybe_extern) if !genv.no_suggestions(maybe_extern.local_id()) => {
-                                poly_sig =
-                                    poly_sig.add_weak_kvars(genv, maybe_extern.resolved_id())?;
-                            }
-                            _ => {}
-                        }
                     }
                     Ok(rty::EarlyBinder(poly_sig))
                 },
