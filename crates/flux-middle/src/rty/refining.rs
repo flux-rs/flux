@@ -556,10 +556,16 @@ impl rty::PolyFnSig {
 }
 
 struct WeakKVarInserter {
+    /// The weak kvars generated so far, indexed by their [`rty::KVid`].
     wkvars: IndexVec<rty::KVid, WeakKvarInfo>,
+    /// The function whose signature we are adding weak kvars to.
     def_id: DefId,
+    /// One entry per binder in `binders`: whether the binder is still waiting for its weak
+    /// kvar.
     pending: Vec<bool>,
+    /// The binders we are currently under, innermost last.
     binders: Vec<rty::BoundVariableKinds>,
+    /// The early-bound refinement parameters of the function.
     params: Vec<(rty::Var, rty::Sort)>,
 }
 
@@ -587,6 +593,24 @@ impl WeakKVarInserter {
         })
     }
 
+    /// Generates the weak kvar for the innermost binder, unless it already has one. Returns
+    /// `None` if the binder already has a weak kvar or if the weak kvar would have no
+    /// arguments (or no self arguments when `self_levels > 0`).
+    ///
+    /// The weak kvar takes as arguments all variables in scope (those bound by `binders` and
+    /// the early-bound `params`). The variables of the `self_levels` innermost binders are its
+    /// self arguments.
+    ///
+    /// The purpose of self arguments is to avoid duplicate suggestions. Suppose that after
+    /// adding weak kvars we have the type
+    ///
+    /// ```text
+    /// fn({exists v0. Vec<i32>[v0] | $wk1[v0]()}) requires $wk0[]()
+    /// ```
+    ///
+    /// If we are looking to instantiate a weak kvar to the expression `2 > 1` (for some
+    /// reason), we can validly put it in both `$wk0` and `$wk1`. But `$wk1` has `v0` as a self
+    /// argument, which requires the expression to mention it, so we only put it in `$wk0`.
     fn weak_kvar_for_innermost_binder(&mut self, self_levels: usize) -> Option<rty::WKVar> {
         let pending = self.pending.last_mut()?;
         if !std::mem::replace(pending, false) {
