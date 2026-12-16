@@ -25,8 +25,8 @@ use flux_middle::{
     queries::{QueryErr, QueryResult},
     query_bug,
     rty::{
-        self, ESpan, EarlyReftParam, GenericArgsExt, InternalFuncKind, Lambda, List,
-        NameProvenance, PrettyMap, PrettyVar, QuantDom, SpecFuncKind, VariantIdx,
+        self, ESpan, EarlyReftParam, GenericArgsExt, InternalFuncKind, KVarArgsBuilder, Lambda,
+        List, NameProvenance, PrettyMap, PrettyVar, QuantDom, SpecFuncKind, VariantIdx,
     },
 };
 use itertools::Itertools;
@@ -1389,59 +1389,13 @@ impl KVarGen {
             return rty::Expr::hole(rty::HoleKind::Pred);
         }
 
-        let args = itertools::chain(
-            binders.iter().rev().enumerate().flat_map(|(level, vars)| {
-                let debruijn = DebruijnIndex::from_usize(level);
-                vars.iter()
-                    .cloned()
-                    .enumerate()
-                    .flat_map(move |(idx, var)| {
-                        if let rty::BoundVariableKind::Refine(sort, ..) = var {
-                            Some((rty::Var::Bound(debruijn, BoundVar::from_usize(idx)), sort))
-                        } else {
-                            None
-                        }
-                    })
-            }),
-            scope,
-        );
-        let [.., last] = binders else {
-            return self.fresh_inner(0, []);
-        };
-        let num_self_args = last
-            .iter()
-            .filter(|var| matches!(var, rty::BoundVariableKind::Refine(..)))
-            .count();
-        self.fresh_inner(num_self_args, args)
-    }
+        let (self_args, args, sorts) = KVarArgsBuilder::new(binders, scope)
+            .flatten_fields()
+            .filter_by_sort(|sort| !matches!(sort, rty::Sort::Loc))
+            .into_args(1);
 
-    fn fresh_inner<A>(&mut self, self_args: usize, args: A) -> rty::Expr
-    where
-        A: IntoIterator<Item = (rty::Var, rty::Sort)>,
-    {
-        // asset last one has things
-        let mut sorts = vec![];
-        let mut exprs = vec![];
-
-        let mut flattened_self_args = 0;
-        for (i, (var, sort)) in args.into_iter().enumerate() {
-            let is_self_arg = i < self_args;
-            let var = var.to_expr();
-            sort.walk(|sort, proj| {
-                if !matches!(sort, rty::Sort::Loc) {
-                    flattened_self_args += is_self_arg as usize;
-                    sorts.push(sort.clone());
-                    exprs.push(rty::Expr::field_projs(&var, proj));
-                }
-            });
-        }
-
-        let kvid = self
-            .kvars
-            .push(KVarDecl { self_args: flattened_self_args, sorts });
-
-        let kvar = rty::KVar::new(kvid, flattened_self_args, exprs);
-        rty::Expr::kvar(kvar)
+        let kvid = self.kvars.push(KVarDecl { self_args, sorts });
+        rty::Expr::kvar(rty::KVar::new(kvid, self_args, args))
     }
 }
 
