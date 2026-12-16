@@ -3470,50 +3470,41 @@ pub fn auto_strong(
         return fn_sig;
     }
     let kind = BoundReftKind::Anon;
+
     let mut vars = fn_sig.vars().to_vec();
-    let fn_sig = fn_sig.skip_binder();
-    // new list of (bound_var, inner_ty)
-    let mut strg_bvars = vec![];
-    // new list of input types
-    let mut strg_inputs = vec![];
-    // 1. Traverse inputs collecting strong locations
-    for ty in &fn_sig.inputs {
-        let strg_ty = if let TyKind::Indexed(BaseTy::Ref(re, inner_ty, Mutability::Mut), _) =
-            ty.kind()
-            && !inner_ty.is_slice()
-        // TODO(auto-strong): including `slice` breaks `tock` for some reason we should replicate in our own tests...
-        {
-            // if input is &mut InnerTy create a new bound var `loc` for the strong location
-            let var = {
-                let idx = vars.len() + strg_bvars.len();
-                BoundVar::from_usize(idx)
-            };
-            strg_bvars.push((var, inner_ty.clone()));
-            let loc = Loc::Var(Var::Bound(INNERMOST, BoundReft { var, kind }));
-            // and transform to &strg<loc:InnerTy>
-            Ty::strg_ref(*re, Path::new(loc, List::empty()), inner_ty.clone())
-        } else {
-            // else leave input type unchanged
-            ty.clone()
-        };
-        strg_inputs.push(strg_ty);
-    }
-    // 2. Add bound vars for strong locations
-    for _ in 0..strg_bvars.len() {
+    let mut fresh_loc = || {
+        let var = BoundVar::from_usize(vars.len());
         vars.push(BoundVariableKind::Refine(Sort::Loc, InferMode::EVar, kind));
-    }
-    // 3. Add ensures for strong locations
+        Loc::Var(Var::Bound(INNERMOST, BoundReft { var, kind }))
+    };
+
+    let fn_sig = fn_sig.skip_binder();
+    let mut extra_ensures = vec![];
+    let inputs = fn_sig
+        .inputs
+        .iter()
+        .map(|ty| {
+            if let TyKind::Indexed(BaseTy::Ref(re, inner_ty, Mutability::Mut), _) = ty.kind()
+                && !inner_ty.is_slice()
+            // TODO(auto-strong): including `slice` breaks `tock` for some reason we should replicate in our own tests...
+            {
+                // &mut T -> &strg <loc: T> + ensures loc: T (fresh loc)
+                let loc = fresh_loc();
+                extra_ensures
+                    .push(Ensures::Type(loc.into(), inner_ty.clone()).shift_in_escaping(1));
+                Ty::strg_ref(*re, loc.into(), inner_ty.clone())
+            } else {
+                ty.clone()
+            }
+        })
+        .collect();
+
     let output = fn_sig.output.map(|out| {
-        let mut ens = out.ensures.to_vec();
-        for (var, inner_ty) in strg_bvars {
-            let loc = Loc::Var(Var::Bound(INNERMOST.shifted_in(1), BoundReft { var, kind }));
-            let path = Path::new(loc, List::empty());
-            ens.push(Ensures::Type(path, inner_ty.shift_in_escaping(1)));
-        }
-        FnOutput { ensures: List::from_vec(ens), ..out }
+        let mut ensures = out.ensures.to_vec();
+        ensures.extend(extra_ensures);
+        FnOutput { ensures: ensures.into(), ..out }
     });
 
-    // 4. Reconstruct fn sig with new inputs and output and vars
-    let fn_sig = FnSig { inputs: List::from_vec(strg_inputs), output, ..fn_sig };
+    let fn_sig = FnSig { inputs, output, ..fn_sig };
     Binder::bind_with_vars(fn_sig, vars.into())
 }
