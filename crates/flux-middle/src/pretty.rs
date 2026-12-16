@@ -8,7 +8,7 @@ use rustc_data_structures::unord::{UnordMap, UnordSet};
 use rustc_hir::def_id::DefId;
 use rustc_index::newtype_index;
 use rustc_middle::ty::TyCtxt;
-use rustc_span::{Pos, Span};
+use rustc_span::{Pos, Span, Symbol};
 use rustc_type_ir::{BoundVar, DebruijnIndex, INNERMOST};
 use serde::Serialize;
 
@@ -138,8 +138,8 @@ pub use crate::_impl_debug_with_default_cx as impl_debug_with_default_cx;
 use crate::{
     global_env::GlobalEnv,
     rty::{
-        AdtSortDef, BoundReft, BoundReftKind, BoundVariableKind, BoundVariableKinds,
-        EarlyReftParam, Name, PrettyMap,
+        AdtSortDef, BoundReftKind, BoundVariableKind, BoundVariableKinds, EarlyReftParam, Name,
+        PrettyMap,
     },
 };
 
@@ -338,23 +338,16 @@ impl<'genv, 'tcx> PrettyCx<'genv, 'tcx> {
         w!(self, f, "{right}")
     }
 
-    pub fn fmt_bound_reft(
+    pub fn fmt_bound_var(
         &self,
         debruijn: DebruijnIndex,
-        breft: BoundReft,
+        var: BoundVar,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        match breft.kind {
-            BoundReftKind::Anon => {
-                if let Some(name) = self.bvar_env.lookup(debruijn, breft.var) {
-                    w!(self, f, "{name:?}")
-                } else {
-                    w!(self, f, "⭡{}/#{:?}", ^debruijn.as_usize(), ^breft.var)
-                }
-            }
-            BoundReftKind::Named(name) => {
-                w!(self, f, "{name}")
-            }
+        if let Some(name) = self.bvar_env.lookup(debruijn, var) {
+            w!(self, f, "{name:?}")
+        } else {
+            w!(self, f, "⭡{}/#{:?}", ^debruijn.as_usize(), ^var)
         }
     }
 
@@ -411,7 +404,24 @@ impl<'genv, 'tcx> PrettyCx<'genv, 'tcx> {
 newtype_index! {
     /// Name used during pretty printing to format anonymous bound variables
     #[debug_format = "b{}"]
-    pub struct BoundVarName {}
+    pub struct FreshBoundVarName {}
+}
+
+/// Name used during pretty printing to format a bound variable. It is either the name
+/// the variable has in its binder or a fresh name if the variable is anonymous.
+#[derive(Copy, Clone)]
+pub enum BoundVarName {
+    Fresh(FreshBoundVarName),
+    Named(Symbol),
+}
+
+impl fmt::Debug for BoundVarName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BoundVarName::Fresh(name) => write!(f, "{name:?}"),
+            BoundVarName::Named(name) => write!(f, "{name}"),
+        }
+    }
 }
 
 #[derive(Copy, Clone)]
@@ -493,7 +503,7 @@ impl BoundVarLayerMap {
 
 #[derive(Default)]
 pub struct BoundVarEnv {
-    name_gen: IndexGen<BoundVarName>,
+    name_gen: IndexGen<FreshBoundVarName>,
     layers: RefCell<Vec<BoundVarLayer>>,
 }
 
@@ -557,9 +567,16 @@ impl BoundVarEnv {
     ) {
         let mut name_map = UnordMap::default();
         for (idx, var) in vars.iter().enumerate() {
-            if let BoundVariableKind::Refine(_, _, BoundReftKind::Anon) = var {
-                name_map.insert(BoundVar::from_usize(idx), self.name_gen.fresh());
-            }
+            let name = match var {
+                BoundVariableKind::Refine(_, _, BoundReftKind::Anon) => {
+                    BoundVarName::Fresh(self.name_gen.fresh())
+                }
+                BoundVariableKind::Refine(_, _, BoundReftKind::Named(name)) => {
+                    BoundVarName::Named(*name)
+                }
+                BoundVariableKind::Region(_) => continue,
+            };
+            name_map.insert(BoundVar::from_usize(idx), name);
         }
         let layer_map = if let Some(layer_type) = is_fn_root_layer {
             BoundVarLayerMap::FnRootLayerMap(FnRootLayerMap {

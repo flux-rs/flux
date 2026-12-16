@@ -18,9 +18,9 @@ use flux_middle::{
     pretty::{PrettyCx, PrettyNested},
     queries::QueryResult,
     rty::{
-        BaseTy, Binder, BoundReftKind, BoundVariableKind, Ctor, Expr, ExprKind, FnOutput, FnSig,
-        GenericArg, HoleKind, INNERMOST, Lambda, List, Loc, Mutability, Path, PolyFnSig, PtrKind,
-        Region, SortCtor, SubsetTy, SubsetTyCtor, Ty, TyKind, VariantIdx,
+        BaseTy, Binder, BoundVariableKind, Ctor, Expr, ExprKind, FnOutput, FnSig, GenericArg,
+        HoleKind, INNERMOST, Lambda, List, Loc, Mutability, Path, PolyFnSig, PtrKind, Region,
+        SortCtor, SubsetTy, SubsetTyCtor, Ty, TyKind, VariantIdx,
         canonicalize::{Hoister, LocalHoister},
         fold::{FallibleTypeFolder, TypeFoldable, TypeVisitable, TypeVisitor},
         region_matching::{rty_match_regions, ty_match_regions},
@@ -649,11 +649,7 @@ impl BasicBlockEnvShape {
                     Expr::abs(Lambda::bind_with_fsort(Expr::hole(HoleKind::Pred), fsort))
                 } else {
                     bound_sorts.push(sort.clone());
-                    Expr::bvar(
-                        INNERMOST,
-                        BoundVar::from_usize(bound_sorts.len() - 1),
-                        BoundReftKind::Anon,
-                    )
+                    Expr::bvar(INNERMOST, BoundVar::from_usize(bound_sorts.len() - 1))
                 }
             }
         }

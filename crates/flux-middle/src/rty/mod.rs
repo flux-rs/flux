@@ -19,9 +19,9 @@ use std::{borrow::Cow, cmp::Ordering, fmt, hash::Hash, sync::LazyLock};
 pub use binder::{Binder, BoundReftKind, BoundVariableKind, BoundVariableKinds, EarlyBinder};
 use bitflags::bitflags;
 pub use expr::{
-    AggregateKind, AliasReft, BinOp, BoundReft, Constant, Ctor, ESpan, EVid, EarlyReftParam, Expr,
-    ExprKind, FieldProj, HoleKind, InternalFuncKind, KVar, KVid, Lambda, Loc, Name, NameProvenance,
-    Path, PrettyMap, PrettyVar, QuantDom, RawPtrField, Real, SpecFuncKind, UnOp, Var, WKVar, WKVid,
+    AggregateKind, AliasReft, BinOp, Constant, Ctor, ESpan, EVid, EarlyReftParam, Expr, ExprKind,
+    FieldProj, HoleKind, InternalFuncKind, KVar, KVid, Lambda, Loc, Name, NameProvenance, Path,
+    PrettyMap, PrettyVar, QuantDom, RawPtrField, Real, SpecFuncKind, UnOp, Var, WKVar, WKVid,
 };
 pub use flux_arc_interner::List;
 use flux_arc_interner::{Interned, impl_internable, impl_slice_internable};
@@ -1586,7 +1586,7 @@ impl Axiom {
 
         impl fold::TypeVisitor for CoverChecker {
             fn visit_expr(&mut self, expr: &Expr) -> std::ops::ControlFlow<!> {
-                if let ExprKind::Var(Var::Bound(INNERMOST, BoundReft { var, .. })) = expr.kind() {
+                if let ExprKind::Var(Var::Bound(INNERMOST, var)) = expr.kind() {
                     self.0[var.as_usize()] = true;
                 }
                 expr.super_visit_with(self)
@@ -3475,7 +3475,7 @@ pub fn auto_strong(
     let mut fresh_loc = || {
         let var = BoundVar::from_usize(vars.len());
         vars.push(BoundVariableKind::Refine(Sort::Loc, InferMode::EVar, kind));
-        Loc::Var(Var::Bound(INNERMOST, BoundReft { var, kind }))
+        Loc::Var(Var::Bound(INNERMOST, var))
     };
 
     let fn_sig = fn_sig.skip_binder();

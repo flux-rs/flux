@@ -568,10 +568,10 @@ impl<'genv, 'tcx> Zipper<'genv, 'tcx> {
             }
 
             fn fold_expr(&mut self, expr: &rty::Expr) -> rty::Expr {
-                if let rty::ExprKind::Var(rty::Var::Bound(debruijn, breft)) = expr.kind()
+                if let rty::ExprKind::Var(rty::Var::Bound(debruijn, var)) = expr.kind()
                     && *debruijn >= self.current_index
                 {
-                    rty::Expr::bvar(self.adjust(*debruijn), breft.var, breft.kind)
+                    rty::Expr::bvar(self.adjust(*debruijn), *var)
                 } else {
                     expr.super_fold_with(self)
                 }

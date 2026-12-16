@@ -90,19 +90,17 @@ impl WKVarInstantiator<'_> {
         expr: &rty::Expr,
     ) -> Option<rty::Binder<rty::Expr>> {
         // println!("trying to instantiate {:?} using args {:?}", expr, wkvar_args);
-        let expr_without_metadata = expr.erase_metadata();
-        let expr_eta_expanded_rel = expr_without_metadata.expand_bin_rels();
+        let expr_without_spans = expr.erase_spans();
+        let expr_eta_expanded_rel = expr_without_spans.expand_bin_rels();
         let mut args_to_param = UnordMap::default();
         std::iter::zip(
             // Eta reduce and erase metadata.
             wkvar_args
                 .iter()
-                .map(|arg| arg.eta_reduce_projs().erase_metadata()),
+                .map(|arg| arg.eta_reduce_projs().erase_spans()),
             // We'll make an instantiator that is generic because this instatiation
             // may (and probably will) be used in multiple places
-            (0..wkvar_args.len()).map(|var_num| {
-                rty::Expr::bvar(INNERMOST, var_num.into(), rty::BoundReftKind::Anon)
-            }),
+            (0..wkvar_args.len()).map(|var_num| rty::Expr::bvar(INNERMOST, var_num.into())),
         )
         .for_each(|(arg, param)| {
             ProductEtaExpander::eta_expand_products(param, arg, &mut args_to_param);

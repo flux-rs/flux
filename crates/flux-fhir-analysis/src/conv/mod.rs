@@ -263,17 +263,16 @@ struct ParamEntry {
 }
 
 #[derive(Debug)]
-struct LookupResult<'a> {
-    kind: LookupResultKind<'a>,
+struct LookupResult {
+    kind: LookupResultKind,
     /// The span of the variable that originated the lookup.
     var_span: Span,
 }
 
 #[derive(Debug)]
-enum LookupResultKind<'a> {
+enum LookupResultKind {
     Bound {
         debruijn: DebruijnIndex,
-        entry: &'a ParamEntry,
         kind: LayerKind,
         /// The index of the parameter in the layer.
         index: u32,
@@ -603,13 +602,7 @@ impl<'genv, 'tcx: 'genv, P: ConvPhase<'genv, 'tcx>> ConvCtxt<P> {
             let idx = rty::Expr::ctor_struct(
                 struct_id.resolved_id(),
                 (0..vars.len())
-                    .map(|idx| {
-                        rty::Expr::bvar(
-                            INNERMOST,
-                            BoundVar::from_usize(idx),
-                            rty::BoundReftKind::Anon,
-                        )
-                    })
+                    .map(|idx| rty::Expr::bvar(INNERMOST, BoundVar::from_usize(idx)))
                     .collect(),
             );
 
@@ -2624,17 +2617,13 @@ impl Env {
         self.layers.last().expect("bottom of layer stack")
     }
 
-    fn lookup(&self, var: &fhir::PathExpr) -> LookupResult<'_> {
+    fn lookup(&self, var: &fhir::PathExpr) -> LookupResult {
         let (_, id) = var.res.expect_param();
         for (i, layer) in self.layers.iter().rev().enumerate() {
-            if let Some((idx, entry)) = layer.get(id) {
+            if let Some((idx, _)) = layer.get(id) {
                 let debruijn = DebruijnIndex::from_usize(i);
-                let kind = LookupResultKind::Bound {
-                    debruijn,
-                    entry,
-                    index: idx as u32,
-                    kind: layer.kind,
-                };
+                let kind =
+                    LookupResultKind::Bound { debruijn, index: idx as u32, kind: layer.kind };
                 return LookupResult { var_span: var.span, kind };
             }
         }
@@ -2735,24 +2724,18 @@ impl ParamEntry {
     }
 }
 
-impl LookupResult<'_> {
+impl LookupResult {
     fn to_expr(&self) -> rty::Expr {
         let espan = ESpan::new(self.var_span);
         match &self.kind {
-            LookupResultKind::Bound { debruijn, entry: ParamEntry { name, .. }, kind, index } => {
+            LookupResultKind::Bound { debruijn, kind, index } => {
                 match *kind {
                     LayerKind::List { bound_regions } => {
-                        rty::Expr::bvar(
-                            *debruijn,
-                            BoundVar::from_u32(bound_regions + *index),
-                            rty::BoundReftKind::Named(*name),
-                        )
-                        .at(espan)
+                        rty::Expr::bvar(*debruijn, BoundVar::from_u32(bound_regions + *index))
+                            .at(espan)
                     }
                     LayerKind::Coalesce(def_id) => {
-                        let var =
-                            rty::Expr::bvar(*debruijn, BoundVar::ZERO, rty::BoundReftKind::Anon)
-                                .at(espan);
+                        let var = rty::Expr::bvar(*debruijn, BoundVar::ZERO).at(espan);
                         rty::Expr::field_proj(var, rty::FieldProj::Adt { def_id, field: *index })
                             .at(espan)
                     }

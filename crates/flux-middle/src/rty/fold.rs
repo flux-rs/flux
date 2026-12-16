@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     global_env::GlobalEnv,
-    rty::{BoundReft, BoundRegion, Var, VariantSig, expr::HoleKind},
+    rty::{BoundRegion, Var, VariantSig, expr::HoleKind},
 };
 
 pub trait TypeVisitor: Sized {
@@ -272,7 +272,7 @@ pub trait TypeVisitable: Sized {
         impl TypeVisitor for RedundantBVarFinder {
             // Here we count all times we see a bvar
             fn visit_expr(&mut self, e: &Expr) -> ControlFlow<Self::BreakTy> {
-                if let ExprKind::Var(Var::Bound(debruijn, BoundReft { var, .. })) = e.kind()
+                if let ExprKind::Var(Var::Bound(debruijn, var)) = e.kind()
                     && debruijn == &self.current_index
                 {
                     self.total_bvar_occurrences
@@ -290,15 +290,14 @@ pub trait TypeVisitable: Sized {
                 // to an index or as the direct arguments to a Ctor in an index.
                 if let TyKind::Indexed(_bty, expr) = ty.kind() {
                     match expr.kind() {
-                        ExprKind::Var(Var::Bound(debruijn, BoundReft { var, .. })) => {
+                        ExprKind::Var(Var::Bound(debruijn, var)) => {
                             if debruijn == &self.current_index {
                                 self.bvars_appearing_in_index.insert(*var);
                             }
                         }
                         ExprKind::Ctor(_ctor, exprs) => {
                             exprs.iter().for_each(|expr| {
-                                if let ExprKind::Var(Var::Bound(debruijn, BoundReft { var, .. })) =
-                                    expr.kind()
+                                if let ExprKind::Var(Var::Bound(debruijn, var)) = expr.kind()
                                     && debruijn == &self.current_index
                                 {
                                     self.bvars_appearing_in_index.insert(*var);
@@ -458,10 +457,10 @@ pub trait TypeFoldable: TypeVisitable {
             }
 
             fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if let ExprKind::Var(Var::Bound(debruijn, breft)) = expr.kind()
+                if let ExprKind::Var(Var::Bound(debruijn, var)) = expr.kind()
                     && debruijn == &self.current_index
                 {
-                    Expr::bvar(*debruijn, breft.var + self.amount, breft.kind)
+                    Expr::bvar(*debruijn, *var + self.amount)
                 } else {
                     expr.super_fold_with(self)
                 }
@@ -496,10 +495,10 @@ pub trait TypeFoldable: TypeVisitable {
             }
 
             fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if let ExprKind::Var(Var::Bound(debruijn, breft)) = expr.kind()
+                if let ExprKind::Var(Var::Bound(debruijn, var)) = expr.kind()
                     && *debruijn >= self.current_index
                 {
-                    Expr::bvar(debruijn.shifted_in(self.amount), breft.var, breft.kind)
+                    Expr::bvar(debruijn.shifted_in(self.amount), *var)
                 } else {
                     expr.super_fold_with(self)
                 }
@@ -534,10 +533,10 @@ pub trait TypeFoldable: TypeVisitable {
             }
 
             fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if let ExprKind::Var(Var::Bound(debruijn, breft)) = expr.kind()
+                if let ExprKind::Var(Var::Bound(debruijn, var)) = expr.kind()
                     && debruijn >= &self.current_index
                 {
-                    Expr::bvar(debruijn.shifted_out(self.amount), breft.var, breft.kind)
+                    Expr::bvar(debruijn.shifted_out(self.amount), *var)
                 } else {
                     expr.super_fold_with(self)
                 }

@@ -185,13 +185,13 @@ where
         let mut exprs = UnordMap::default();
         let mut regions = UnordMap::default();
         let delegate = FnMutDelegate::new(
-            |breft| {
-                if let Some(expr) = exprs.get(&breft.var) {
+            |var| {
+                if let Some(expr) = exprs.get(&var) {
                     return Ok(Expr::clone(expr));
                 }
-                let (sort, mode, kind) = self.vars[breft.var.as_usize()].expect_refine();
+                let (sort, mode, kind) = self.vars[var.as_usize()].expect_refine();
                 let expr = replace_expr(sort, mode, kind)?;
-                exprs.insert(breft.var, expr.clone());
+                exprs.insert(var, expr.clone());
                 Ok(expr)
             },
             |br| {
@@ -210,7 +210,7 @@ where
 
     pub fn replace_bound_refts(&self, exprs: &[Expr]) -> T {
         let delegate = FnMutDelegate::new(
-            |breft| Ok::<_, !>(exprs[breft.var.as_usize()].clone()),
+            |var| Ok::<_, !>(exprs[var.as_usize()].clone()),
             |br| tracked_span_bug!("unexpected escaping region {br:?}"),
         );
         self.value
