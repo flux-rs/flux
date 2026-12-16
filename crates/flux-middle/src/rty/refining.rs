@@ -542,17 +542,10 @@ impl rty::PolyFnSig {
             let mut wkvar_inserter = WeakKVarInserter {
                 wkvar_map: WeakKvarMap::default(),
                 def_id,
-                kvid: rty::KVid::from(0_usize),
                 existential_params: Vec::new(),
                 params: params.clone(),
             };
-            let requires_wkvar = make_weak_kvar(
-                &mut wkvar_inserter.wkvar_map,
-                def_id,
-                &mut wkvar_inserter.kvid,
-                Vec::new(),
-                params.clone(),
-            );
+            let requires_wkvar = wkvar_inserter.make_weak_kvar(Vec::new(), params.clone());
             let inputs = fn_sig
                 .inputs
                 .iter()
@@ -563,10 +556,7 @@ impl rty::PolyFnSig {
             params.extend(output_binder_params);
             wkvar_inserter.params = params.clone();
             let ensures = if !fn_sig.output.vars().is_empty()
-                && let Some(ensures_wkvar) = make_weak_kvar(
-                    &mut wkvar_inserter.wkvar_map,
-                    def_id,
-                    &mut wkvar_inserter.kvid,
+                && let Some(ensures_wkvar) = wkvar_inserter.make_weak_kvar(
                     make_vars_and_sorts_from_bound_vars(fn_sig.output.vars()),
                     params.clone(),
                 ) {
@@ -612,9 +602,37 @@ impl rty::PolyFnSig {
 struct WeakKVarInserter {
     wkvar_map: WeakKvarMap,
     def_id: DefId,
-    kvid: rty::KVid,
     existential_params: Vec<Vec<(rty::Var, rty::Sort)>>,
     params: Vec<(rty::Var, rty::Sort)>,
+}
+
+impl WeakKVarInserter {
+    // TODO: Don't make a weak kvar if the self_args is empty if there's a weak kvar
+    //        that's been created before it with a superset of its params.
+    fn make_weak_kvar(
+        &mut self,
+        self_args: Vec<(rty::Var, rty::Sort)>,
+        params: Vec<(rty::Var, rty::Sort)>,
+    ) -> Option<rty::WKVar> {
+        if self_args.is_empty() && params.is_empty() {
+            return None;
+        }
+        let num_self_args = self_args.len();
+        let (args, sorts): (Vec<rty::Var>, Vec<rty::Sort>) =
+            self_args.into_iter().chain(params).unzip();
+        let arg_exprs = args.into_iter().map(rty::Expr::var).collect();
+        // We don't have any solutions because these weak kvars are being generated
+        // (solutions only come from user annotations).
+        let kvid = self
+            .wkvar_map
+            .push(WeakKvarInfo { solutions: vec![], sorts });
+        let ret = rty::WKVar {
+            wkvid: rty::WKVid::new(self.def_id, kvid),
+            self_args: num_self_args,
+            args: arg_exprs,
+        };
+        Some(ret)
+    }
 }
 
 impl TypeFolder for WeakKVarInserter {
@@ -656,13 +674,7 @@ impl TypeFolder for WeakKVarInserter {
                 // in both $wk0 and $wk1. But the self arg ensures that we don't
                 // put it in $wk1, since it requires the expression contain one
                 // of its self args (in this case, just `v0`).
-                let wkvar = make_weak_kvar(
-                    &mut self.wkvar_map,
-                    self.def_id,
-                    &mut self.kvid,
-                    exist_params.clone(),
-                    params,
-                );
+                let wkvar = self.make_weak_kvar(exist_params.clone(), params);
                 // Now we add the params for future weak kvars.
                 self.existential_params.push(exist_params);
                 let new_ty = bound_ty.skip_binder_ref().super_fold_with(self);
@@ -710,13 +722,7 @@ impl TypeFolder for WeakKVarInserter {
                                     .collect();
                                 // We pass the params immediately under this binder as the self args.
                                 // see the TyKind::Exists case.
-                                let wkvar = make_weak_kvar(
-                                    &mut self.wkvar_map,
-                                    self.def_id,
-                                    &mut self.kvid,
-                                    exist_params.clone(),
-                                    params,
-                                );
+                                let wkvar = self.make_weak_kvar(exist_params.clone(), params);
                                 // Now we add the params for future weak kvars.
                                 self.existential_params.push(exist_params);
                                 let new_ty = subset_ty.skip_binder_ref().super_fold_with(self);
@@ -807,32 +813,4 @@ fn shift_out_vars(vars: &mut [(rty::Var, rty::Sort)]) {
     for (var, _) in vars.iter_mut() {
         *var = var.shift_out(1);
     }
-}
-
-// TODO: Don't make a weak kvar if the self_args is empty if there's a weak kvar
-//        that's been created before it with a superset of its params.
-fn make_weak_kvar(
-    wkvar_map: &mut WeakKvarMap,
-    def_id: DefId,
-    kvid: &mut rty::KVid,
-    self_args: Vec<(rty::Var, rty::Sort)>,
-    params: Vec<(rty::Var, rty::Sort)>,
-) -> Option<rty::WKVar> {
-    if self_args.is_empty() && params.is_empty() {
-        return None;
-    }
-    let num_self_args = self_args.len();
-    let (args, sorts): (Vec<rty::Var>, Vec<rty::Sort>) =
-        self_args.into_iter().chain(params).unzip();
-    let arg_exprs = args.into_iter().map(rty::Expr::var).collect();
-    // We don't have any solutions because these weak kvars are being generated
-    // (solutions only come from user annotations).
-    wkvar_map.insert(kvid.as_u32(), WeakKvarInfo { solutions: vec![], sorts });
-    let ret = rty::WKVar {
-        wkvid: rty::WKVid::new(def_id, *kvid),
-        self_args: num_self_args,
-        args: arg_exprs,
-    };
-    *kvid += 1;
-    Some(ret)
 }

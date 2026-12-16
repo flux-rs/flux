@@ -2342,11 +2342,7 @@ impl<'genv, 'tcx> ExprEncodingCtxt<'genv, 'tcx> {
         let arg_sorts = self
             .genv
             .weak_kvars_for(wkvid.parent_fn)
-            .and_then(|wkvars_map| {
-                wkvars_map
-                    .get(&wkvid.id.as_u32())
-                    .map(|wkvars| wkvars.sorts.clone())
-            });
+            .map(|wkvars| wkvars[wkvid.id].sorts.clone());
         arg_sorts.map(|arg_sorts| {
             self.const_env
                 .const_map

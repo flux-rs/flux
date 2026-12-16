@@ -19,6 +19,7 @@ use rustc_hir::{
     def::DefKind,
     def_id::{CrateNum, DefId, LocalDefId},
 };
+use rustc_index::IndexVec;
 use rustc_middle::{
     query::IntoQueryKey,
     ty::{TyCtxt, Variance},
@@ -54,7 +55,8 @@ pub struct WeakKvarInfo {
     /// arguments.
     pub sorts: Vec<rty::Sort>,
 }
-pub type WeakKvarMap = UnordMap<u32, WeakKvarInfo>;
+
+pub type WeakKvarMap = IndexVec<rty::KVid, WeakKvarInfo>;
 
 struct GlobalEnvInner<'genv, 'tcx> {
     tcx: TyCtxt<'tcx>,
