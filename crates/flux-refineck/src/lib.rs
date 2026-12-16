@@ -300,7 +300,7 @@ fn add_fn_fix_diagnostic<'a>(
     wkvid: rty::WKVid,
     solution: &rty::Binder<rty::Expr>,
 ) {
-    let pretty_solution = solution.map_ref(|e| e.simplify(&Default::default()).prettify());
+    let pretty_solution = solution.map_ref(|e| e.simplify(&Default::default()));
     let fn_sig = genv.fn_sig(wkvid.parent_fn).unwrap();
     let mut wkvar_subst = WKVarSubst::new(
         std::iter::once((wkvid.clone(), pretty_solution)).collect::<UnordMap<_, _>>(),

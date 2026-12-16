@@ -494,6 +494,9 @@ impl Expr {
     }
 
     fn const_op(op: &BinOp, c1: &Constant, c2: &Constant) -> Option<Constant> {
+        let int_op = |f: fn(&BigInt, &BigInt) -> Option<BigInt>| {
+            Some(Constant::Int(f(&c1.to_int()?, &c2.to_int()?)?))
+        };
         match op {
             BinOp::Iff => c1.iff(c2),
             BinOp::Imp => c1.imp(c2),
@@ -505,6 +508,11 @@ impl Expr {
             BinOp::Le(Sort::Int) => c2.ge(c1),
             BinOp::Eq => Some(c1.eq(c2)),
             BinOp::Ne => Some(c1.ne(c2)),
+            BinOp::Add(_) => int_op(BigInt::checked_add),
+            BinOp::Sub(_) => int_op(BigInt::checked_sub),
+            BinOp::Mul(_) => int_op(BigInt::checked_mul),
+            BinOp::Div(_) => int_op(BigInt::checked_div_euclid),
+            BinOp::Mod(_) => int_op(BigInt::checked_rem_euclid),
             _ => None,
         }
     }
@@ -524,55 +532,7 @@ impl Expr {
                 if self.assumed_preds.get(&expr.erase_spans()).is_some() {
                     return Expr::tt();
                 }
-                let span = expr.span();
-                match expr.kind() {
-                    ExprKind::BinaryOp(op, e1, e2) => {
-                        let e1 = e1.fold_with(self);
-                        let e2 = e2.fold_with(self);
-                        match (op, e1.kind(), e2.kind()) {
-                            (BinOp::And, ExprKind::Constant(Constant::Bool(false)), _) => {
-                                Expr::constant(Constant::Bool(false)).at_opt(e1.span())
-                            }
-                            (BinOp::And, _, ExprKind::Constant(Constant::Bool(false))) => {
-                                Expr::constant(Constant::Bool(false)).at_opt(e2.span())
-                            }
-                            (BinOp::And, ExprKind::Constant(Constant::Bool(true)), _) => e2,
-                            (BinOp::And, _, ExprKind::Constant(Constant::Bool(true))) => e1,
-                            (op, ExprKind::Constant(c1), ExprKind::Constant(c2)) => {
-                                if let Some(c) = Expr::const_op(op, c1, c2) {
-                                    Expr::constant(c).at_opt(span.or(e2.span()))
-                                } else {
-                                    Expr::binary_op(op.clone(), e1, e2).at_opt(span)
-                                }
-                            }
-                            _ => Expr::binary_op(op.clone(), e1, e2).at_opt(span),
-                        }
-                    }
-                    ExprKind::UnaryOp(UnOp::Not, e) => {
-                        let e = e.fold_with(self);
-                        match e.kind() {
-                            ExprKind::Constant(Constant::Bool(b)) => {
-                                Expr::constant(Constant::Bool(!b))
-                            }
-                            ExprKind::UnaryOp(UnOp::Not, e) => e.clone(),
-                            ExprKind::BinaryOp(BinOp::Eq, e1, e2) => {
-                                Expr::binary_op(BinOp::Ne, e1, e2).at_opt(span)
-                            }
-                            _ => Expr::unary_op(UnOp::Not, e).at_opt(span),
-                        }
-                    }
-                    ExprKind::IfThenElse(p, e1, e2) => {
-                        let p = p.fold_with(self);
-                        if p.is_trivially_true() {
-                            e1.fold_with(self).at_opt(span)
-                        } else if p.is_trivially_false() {
-                            e2.fold_with(self).at_opt(span)
-                        } else {
-                            Expr::ite(p, e1.fold_with(self), e2.fold_with(self)).at_opt(span)
-                        }
-                    }
-                    _ => expr.super_fold_with(self),
-                }
+                expr.super_fold_with(self).simplify_node()
             }
         }
         self.fold_with(&mut Simplify { assumed_preds })
@@ -2399,10 +2359,10 @@ pub(crate) mod pretty {
 }
 
 impl Expr {
-    /// Applies transformations to simplify and humanize canonical Z3 outputs.
-    pub fn prettify(&self) -> Self {
+    /// Simplify one expression node.
+    pub fn simplify_node(&self) -> Self {
         self.fold_constants()
-            .push_negations()
+            .simplify_bools()
             .simplify_arithmetic()
             .simplify_bounds()
     }
@@ -2412,9 +2372,7 @@ impl Expr {
         let span = self.span();
         match self.kind() {
             ExprKind::UnaryOp(op, a) => {
-                let a_fold = a.fold_constants();
-
-                if let ExprKind::Constant(c) = a_fold.kind() {
+                if let ExprKind::Constant(c) = a.kind() {
                     match (op, c) {
                         (UnOp::Not, Constant::Bool(b)) => {
                             return Expr::constant(Constant::Bool(!b)).at_opt(span);
@@ -2425,155 +2383,112 @@ impl Expr {
                         _ => {}
                     }
                 }
-                Expr::unary_op(*op, a_fold).at_opt(span)
+                self.clone()
             }
 
             ExprKind::BinaryOp(op, a, b) => {
-                let a_fold = a.fold_constants();
-                let b_fold = b.fold_constants();
+                match (op, a.kind(), b.kind()) {
+                    (BinOp::And, ExprKind::Constant(Constant::Bool(false)), _) => {
+                        return Expr::constant(Constant::Bool(false)).at_opt(a.span());
+                    }
+                    (BinOp::And, _, ExprKind::Constant(Constant::Bool(false))) => {
+                        return Expr::constant(Constant::Bool(false)).at_opt(b.span());
+                    }
+                    (BinOp::And, ExprKind::Constant(Constant::Bool(true)), _) => return b.clone(),
+                    (BinOp::And, _, ExprKind::Constant(Constant::Bool(true))) => return a.clone(),
+                    _ => {}
+                }
 
-                if let (ExprKind::Constant(c1), ExprKind::Constant(c2)) =
-                    (a_fold.kind(), b_fold.kind())
-                {
+                if let (ExprKind::Constant(c1), ExprKind::Constant(c2)) = (a.kind(), b.kind()) {
                     // 1. Leverage existing const_op logic (handles Bools, Eq, Ne, and Int comparisons)
                     if let Some(c3) = Expr::const_op(op, c1, c2) {
-                        return Expr::constant(c3).at_opt(span);
-                    }
-
-                    // 2. Handle integer arithmetic
-                    if let (Constant::Int(n1), Constant::Int(n2)) = (c1, c2) {
-                        let result = match op {
-                            BinOp::Add(_) => n1.checked_add(n2),
-                            BinOp::Sub(_) => n1.checked_sub(n2),
-                            BinOp::Mul(_) => n1.checked_mul(n2),
-                            BinOp::Div(_) => n1.checked_div(n2),
-                            BinOp::Mod(_) => n1.checked_rem(n2),
-                            _ => None,
-                        };
-
-                        if let Some(res) = result {
-                            return Expr::constant(Constant::Int(res)).at_opt(span);
-                        }
+                        return Expr::constant(c3).at_opt(span.or(b.span()));
                     }
                 }
 
-                Expr::binary_op(op.clone(), a_fold, b_fold).at_opt(span)
+                self.clone()
             }
 
             ExprKind::IfThenElse(p, e1, e2) => {
-                let p_fold = p.fold_constants();
-
                 // Short-circuit the ITE if the predicate is a constant boolean
-                if let ExprKind::Constant(Constant::Bool(b)) = p_fold.kind() {
-                    if *b {
-                        return e1.fold_constants().at_opt(span);
-                    } else {
-                        return e2.fold_constants().at_opt(span);
-                    }
+                if p.is_trivially_true() {
+                    e1.clone().at_opt(span)
+                } else if p.is_trivially_false() {
+                    e2.clone().at_opt(span)
+                } else {
+                    self.clone()
                 }
-
-                Expr::ite(p_fold, e1.fold_constants(), e2.fold_constants()).at_opt(span)
             }
 
-            // Other variants (Tuple, App, FieldProj, etc.) recursively fall through
-            // untouched to avoid making assumptions about how your inner types construct.
             _ => self.clone(),
         }
     }
 
-    /// Pass 1: Eliminate `Not` over inequalities and boolean operations.
-    pub fn push_negations(&self) -> Self {
+    /// Boolean formula simplifications, including eliminating `Not` over
+    /// inequalities and boolean operations.
+    pub fn simplify_bools(&self) -> Self {
         let span = self.span();
+        let is_total =
+            |s: &Sort| matches!(s, Sort::Int | Sort::Real | Sort::Char | Sort::BitVec(_));
         match self.kind() {
             ExprKind::UnaryOp(UnOp::Not, inner) => {
                 match inner.kind() {
                     // Double negation
-                    ExprKind::UnaryOp(UnOp::Not, a) => a.push_negations().at_opt(span),
+                    ExprKind::UnaryOp(UnOp::Not, a) => a.clone(),
 
                     // Flipped Inequalities
-                    ExprKind::BinaryOp(BinOp::Le(s), a, b) => {
-                        Expr::binary_op(
-                            BinOp::Gt(s.clone()),
-                            a.push_negations(),
-                            b.push_negations(),
-                        )
-                        .at_opt(span)
+                    ExprKind::BinaryOp(BinOp::Le(s), a, b) if is_total(s) => {
+                        Expr::binary_op(BinOp::Gt(s.clone()), a, b).at_opt(span)
                     }
-                    ExprKind::BinaryOp(BinOp::Lt(s), a, b) => {
-                        Expr::binary_op(
-                            BinOp::Ge(s.clone()),
-                            a.push_negations(),
-                            b.push_negations(),
-                        )
-                        .at_opt(span)
+                    ExprKind::BinaryOp(BinOp::Lt(s), a, b) if is_total(s) => {
+                        Expr::binary_op(BinOp::Ge(s.clone()), a, b).at_opt(span)
                     }
-                    ExprKind::BinaryOp(BinOp::Ge(s), a, b) => {
-                        Expr::binary_op(
-                            BinOp::Lt(s.clone()),
-                            a.push_negations(),
-                            b.push_negations(),
-                        )
-                        .at_opt(span)
+                    ExprKind::BinaryOp(BinOp::Ge(s), a, b) if is_total(s) => {
+                        Expr::binary_op(BinOp::Lt(s.clone()), a, b).at_opt(span)
                     }
-                    ExprKind::BinaryOp(BinOp::Gt(s), a, b) => {
-                        Expr::binary_op(
-                            BinOp::Le(s.clone()),
-                            a.push_negations(),
-                            b.push_negations(),
-                        )
-                        .at_opt(span)
+                    ExprKind::BinaryOp(BinOp::Gt(s), a, b) if is_total(s) => {
+                        Expr::binary_op(BinOp::Le(s.clone()), a, b).at_opt(span)
                     }
 
                     // Equalities
                     ExprKind::BinaryOp(BinOp::Eq, a, b) => {
-                        Expr::binary_op(BinOp::Ne, a.push_negations(), b.push_negations())
-                            .at_opt(span)
+                        Expr::binary_op(BinOp::Ne, a, b).at_opt(span)
                     }
                     ExprKind::BinaryOp(BinOp::Ne, a, b) => {
-                        Expr::binary_op(BinOp::Eq, a.push_negations(), b.push_negations())
-                            .at_opt(span)
+                        Expr::binary_op(BinOp::Eq, a, b).at_opt(span)
                     }
 
                     // De Morgan's
                     ExprKind::BinaryOp(BinOp::Or, a, b) => {
                         Expr::binary_op(
                             BinOp::And,
-                            a.not().push_negations(),
-                            b.not().push_negations(),
+                            a.not().simplify_node(),
+                            b.not().simplify_node(),
                         )
                         .at_opt(span)
+                        .simplify_node()
                     }
                     ExprKind::BinaryOp(BinOp::And, a, b) => {
-                        Expr::binary_op(
-                            BinOp::Or,
-                            a.not().push_negations(),
-                            b.not().push_negations(),
-                        )
-                        .at_opt(span)
+                        Expr::binary_op(BinOp::Or, a.not().simplify_node(), b.not().simplify_node())
+                            .at_opt(span)
+                            .simplify_node()
                     }
 
                     // Otherwise just wrap and stop
-                    _ => Expr::unary_op(UnOp::Not, inner.push_negations()).at_opt(span),
+                    _ => self.clone(),
                 }
-            }
-            ExprKind::BinaryOp(op, a, b) => {
-                Expr::binary_op(op.clone(), a.push_negations(), b.push_negations()).at_opt(span)
-            }
-            ExprKind::UnaryOp(op, a) => Expr::unary_op(*op, a.push_negations()).at_opt(span),
-            ExprKind::IfThenElse(p, e1, e2) => {
-                Expr::ite(p.push_negations(), e1.push_negations(), e2.push_negations()).at_opt(span)
             }
             _ => self.clone(),
         }
     }
 
-    /// Pass 2: Clean up canonicalized arithmetic (e.g. `b0 * -1 + b1` -> `b1 - b0`)
+    /// Clean up canonicalized arithmetic (e.g. `b0 * -1 + b1` -> `b1 - b0`)
     pub fn simplify_arithmetic(&self) -> Self {
         let span = self.span();
         match self.kind() {
             ExprKind::BinaryOp(BinOp::Mul(s), a, b) => {
-                let a_simp = a.simplify_arithmetic();
-                let b_simp = b.simplify_arithmetic();
+                let a_simp = a.clone();
+                let b_simp = b.clone();
 
                 let is_minus_one = |e: &Expr| matches!(e.kind(), ExprKind::Constant(c) if *c == Constant::from(-1));
 
@@ -2587,8 +2502,8 @@ impl Expr {
                 Expr::binary_op(BinOp::Mul(s.clone()), a_simp, b_simp).at_opt(span)
             }
             ExprKind::BinaryOp(BinOp::Add(s), a, b) => {
-                let a_simp = a.simplify_arithmetic();
-                let b_simp = b.simplify_arithmetic();
+                let a_simp = a.clone();
+                let b_simp = b.clone();
 
                 if let ExprKind::UnaryOp(UnOp::Neg, x) = a_simp.kind() {
                     return Expr::binary_op(BinOp::Sub(s.clone()), b_simp, x.clone()).at_opt(span);
@@ -2599,30 +2514,17 @@ impl Expr {
 
                 Expr::binary_op(BinOp::Add(s.clone()), a_simp, b_simp).at_opt(span)
             }
-            ExprKind::BinaryOp(op, a, b) => {
-                Expr::binary_op(op.clone(), a.simplify_arithmetic(), b.simplify_arithmetic())
-                    .at_opt(span)
-            }
-            ExprKind::UnaryOp(op, a) => Expr::unary_op(*op, a.simplify_arithmetic()).at_opt(span),
-            ExprKind::IfThenElse(p, e1, e2) => {
-                Expr::ite(
-                    p.simplify_arithmetic(),
-                    e1.simplify_arithmetic(),
-                    e2.simplify_arithmetic(),
-                )
-                .at_opt(span)
-            }
             _ => self.clone(),
         }
     }
 
-    /// Pass 3: Integer shifts and inequality rearrangement
+    /// Integer shifts and inequality rearrangement
     pub fn simplify_bounds(&self) -> Self {
         let span = self.span();
         match self.kind() {
             ExprKind::BinaryOp(op, a, b) => {
-                let a_simp = a.simplify_bounds();
-                let b_simp = b.simplify_bounds();
+                let a_simp = a.clone();
+                let b_simp = b.clone();
 
                 let is_minus_one = |e: &Expr| matches!(e.kind(), ExprKind::Constant(c) if *c == Constant::from(-1));
                 let is_zero =
@@ -2682,11 +2584,6 @@ impl Expr {
                 }
 
                 Expr::binary_op(op.clone(), a_simp, b_simp).at_opt(span)
-            }
-            ExprKind::UnaryOp(op, a) => Expr::unary_op(*op, a.simplify_bounds()).at_opt(span),
-            ExprKind::IfThenElse(p, e1, e2) => {
-                Expr::ite(p.simplify_bounds(), e1.simplify_bounds(), e2.simplify_bounds())
-                    .at_opt(span)
             }
             _ => self.clone(),
         }
