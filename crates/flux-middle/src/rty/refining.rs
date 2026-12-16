@@ -520,7 +520,7 @@ impl rty::PolyFnSig {
         wkvar_inserter.enter_binder(self.vars());
         let fn_sig = self.map(|fn_sig| {
             let mut requires = fn_sig.requires.to_vec();
-            if let Some(wkvar) = wkvar_inserter.make_weak_kvar(0) {
+            if let Some(wkvar) = wkvar_inserter.weak_kvar_for_innermost_binder(0) {
                 requires.push(rty::Expr::wkvar(wkvar));
             }
 
@@ -533,7 +533,7 @@ impl rty::PolyFnSig {
             wkvar_inserter.enter_binder(fn_sig.output.vars());
             let output = fn_sig.output.map(|output| {
                 let mut ensures = output.ensures.to_vec();
-                if let Some(wkvar) = wkvar_inserter.make_weak_kvar(1) {
+                if let Some(wkvar) = wkvar_inserter.weak_kvar_for_innermost_binder(1) {
                     ensures.push(rty::Ensures::Pred(rty::Expr::wkvar(wkvar)));
                 }
                 rty::FnOutput { ret: wkvar_inserter.fold_ty(&output.ret), ensures: ensures.into() }
@@ -549,15 +549,16 @@ impl rty::PolyFnSig {
                 no_panic: fn_sig.no_panic,
             }
         });
-        genv.feed_weak_kvars(def_id, wkvar_inserter.wkvar_map);
+        genv.feed_weak_kvars(def_id, wkvar_inserter.wkvars);
 
         Ok(fn_sig)
     }
 }
 
 struct WeakKVarInserter {
-    wkvar_map: IndexVec<rty::KVid, WeakKvarInfo>,
+    wkvars: IndexVec<rty::KVid, WeakKvarInfo>,
     def_id: DefId,
+    pending: Vec<bool>,
     binders: Vec<rty::BoundVariableKinds>,
     params: Vec<(rty::Var, rty::Sort)>,
 }
@@ -577,12 +578,21 @@ impl WeakKVarInserter {
                 (var, param.sort)
             })
             .collect();
-        Ok(WeakKVarInserter { wkvar_map: IndexVec::new(), def_id, binders: vec![], params })
+        Ok(WeakKVarInserter {
+            wkvars: IndexVec::new(),
+            def_id,
+            pending: vec![],
+            binders: vec![],
+            params,
+        })
     }
 
-    // TODO: Don't make a weak kvar if the self_args is empty if there's a weak kvar
-    //        that's been created before it with a superset of its params.
-    fn make_weak_kvar(&mut self, self_levels: usize) -> Option<rty::WKVar> {
+    fn weak_kvar_for_innermost_binder(&mut self, self_levels: usize) -> Option<rty::WKVar> {
+        let pending = self.pending.last_mut()?;
+        if !std::mem::replace(pending, false) {
+            return None;
+        }
+
         let (self_args, args, sorts) =
             rty::KVarArgsBuilder::new(&self.binders, self.params.iter().cloned())
                 .filter_by_sort(is_weak_kvar_sort)
@@ -594,9 +604,7 @@ impl WeakKVarInserter {
 
         // We don't have any solutions because these weak kvars are being generated
         // (solutions only come from user annotations).
-        let kvid = self
-            .wkvar_map
-            .push(WeakKvarInfo { solutions: vec![], sorts });
+        let kvid = self.wkvars.push(WeakKvarInfo { solutions: vec![], sorts });
         let wkvid = rty::WKVid::new(self.def_id, kvid);
         Some(rty::WKVar { wkvid, self_args, args: args.into() })
     }
@@ -605,76 +613,39 @@ impl WeakKVarInserter {
 impl TypeFolder for WeakKVarInserter {
     fn enter_binder(&mut self, vars: &rty::BoundVariableKinds) {
         self.binders.push(vars.clone());
+        self.pending.push(true);
     }
 
     fn exit_binder(&mut self) {
         self.binders.pop();
+        self.pending.pop();
     }
 
     fn fold_ty(&mut self, ty: &rty::Ty) -> rty::Ty {
-        use rty::{Expr, Ty, TyKind::*};
-        match ty.kind() {
-            // This is the only recursive case where we need to update the params
-            // since we're going under a binder.
-            //
-            // We handle the shifting in and out explicitly rather than using
-            // the enter_binder and exit_binder methods because we immediately
-            // use the bound vars to make a weak kvar.
-            Exists(bound_ty) => {
-                // We pass the params immediately under this binder as the self args.
-                //
-                // The purpose of self args is to ensure that we don't have duplication
-                // of suggestions.
-                //
-                // Suppose after we add weak kvars we have the type
-                //
-                //     fn ({exists v0. Vec<i32>[v0] | $wk1[v0]()}) requires $wk0[]()
-                //
-                // If we are looking to instantiate a weak kvar to the
-                // expression `2 > 1` (for some reason), we can validly put it
-                // in both $wk0 and $wk1. But the self arg ensures that we don't
-                // put it in $wk1, since it requires the expression contain one
-                // of its self args (in this case, just `v0`).
-                self.binders.push(bound_ty.vars().clone());
-                let wkvar = self.make_weak_kvar(1);
-                let ty = bound_ty.skip_binder_ref().fold_with(self);
-                self.binders.pop();
-                let ty =
-                    if let Some(wkvar) = wkvar { Ty::constr(Expr::wkvar(wkvar), ty) } else { ty };
-                Ty::exists(bound_ty.rebind(ty))
-            }
-            _ => ty.super_fold_with(self),
+        if let rty::TyKind::Indexed(..) = ty.kind()
+            && let Some(wkvar) = self.weak_kvar_for_innermost_binder(1)
+        {
+            rty::Ty::constr(rty::Expr::wkvar(wkvar), ty.super_fold_with(self))
+        } else {
+            ty.super_fold_with(self)
         }
     }
 
+    fn fold_subset_ty(&mut self, constr: &rty::SubsetTy) -> rty::SubsetTy {
+        let wkvar = self.weak_kvar_for_innermost_binder(1);
+        constr
+            .super_fold_with(self)
+            .strengthen(wkvar.map_or_else(Expr::tt, Expr::wkvar))
+    }
+
     fn fold_bty(&mut self, bty: &rty::BaseTy) -> rty::BaseTy {
-        use rty::{BaseTy, Expr, GenericArg};
         match bty {
-            BaseTy::Adt(adt_def, args) => {
-                let new_args = args
-                    .iter()
-                    .map(|arg| {
-                        match arg {
-                            GenericArg::Base(subset_ty_ctor) => {
-                                self.enter_binder(subset_ty_ctor.vars());
-                                let wkvar = self.make_weak_kvar(1);
-                                let subset_ty = subset_ty_ctor
-                                    .skip_binder_ref()
-                                    .fold_with(self)
-                                    .strengthen(wkvar.map_or_else(Expr::tt, Expr::wkvar));
-                                self.exit_binder();
-                                GenericArg::Base(subset_ty_ctor.rebind(subset_ty))
-                            }
-                            _ => arg.fold_with(self),
-                        }
-                    })
-                    .collect();
-                BaseTy::Adt(adt_def.clone(), new_args)
-            }
             // For these specific btys, we will recur and add wkvars
-            BaseTy::Ref(..) | BaseTy::Tuple(..) | BaseTy::Array(..) | BaseTy::Slice(..) => {
-                bty.super_fold_with(self)
-            }
+            rty::BaseTy::Adt(..)
+            | rty::BaseTy::Ref(..)
+            | rty::BaseTy::Tuple(..)
+            | rty::BaseTy::Array(..)
+            | rty::BaseTy::Slice(..) => bty.super_fold_with(self),
             // By default we will not recur on the bty to add wkvars
             _ => bty.clone(),
         }
