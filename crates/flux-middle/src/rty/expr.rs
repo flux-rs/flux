@@ -459,7 +459,7 @@ impl Expr {
     /// mostly for filtering predicates when pretty printing but also to simplify types in general.
     pub fn is_trivially_true(&self) -> bool {
         self.is_true()
-            || matches!(self.kind(), ExprKind::BinaryOp(BinOp::Eq | BinOp::Iff | BinOp::Imp, e1, e2) if e1.erase_spans() == e2.erase_spans())
+            || matches!(self.kind(), ExprKind::BinaryOp(BinOp::Eq | BinOp::Iff | BinOp::Imp, e1, e2) if e1.erase_metadata() == e2.erase_metadata())
     }
 
     /// Simple syntactic check to see if the expression is a trivially false predicate.
@@ -521,7 +521,7 @@ impl Expr {
 
         impl TypeFolder for Simplify<'_> {
             fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if self.assumed_preds.get(&expr.erase_spans()).is_some() {
+                if self.assumed_preds.get(&expr.erase_metadata()).is_some() {
                     return Expr::tt();
                 }
                 let span = expr.span();
@@ -661,14 +661,25 @@ impl Expr {
         self.visit_with(&mut HasEvars).is_break()
     }
 
-    pub fn erase_spans(&self) -> Expr {
-        struct SpanEraser;
-        impl TypeFolder for SpanEraser {
+    /// Erases information that doesn't change the meaning of the expression, i.e., spans and the
+    /// names of refinement variables in binders. Use it to compare expressions syntactically.
+    pub fn erase_metadata(&self) -> Expr {
+        struct MetadataEraser;
+        impl TypeFolder for MetadataEraser {
             fn fold_expr(&mut self, e: &Expr) -> Expr {
                 e.super_fold_with(self).at_opt(None)
             }
+
+            fn fold_bound_var_kind(&mut self, var: &BoundVariableKind) -> BoundVariableKind {
+                match var.super_fold_with(self) {
+                    BoundVariableKind::Refine(sort, mode, _) => {
+                        BoundVariableKind::Refine(sort, mode, BoundReftKind::Anon)
+                    }
+                    var @ BoundVariableKind::Region(_) => var,
+                }
+            }
         }
-        self.fold_with(&mut SpanEraser)
+        self.fold_with(&mut MetadataEraser)
     }
 
     /// Binary relations are lifted to tuples and ADTs, so e.g.
@@ -776,7 +787,7 @@ impl Expr {
                                     FieldProj::Tuple { arity: _, field },
                                 ) = other_e.kind()
                                 {
-                                    field == &i && &e_inner.erase_spans() == other_e_inner
+                                    field == &i && &e_inner.erase_metadata() == other_e_inner
                                 } else {
                                     false
                                 }
@@ -802,7 +813,7 @@ impl Expr {
                                     FieldProj::Adt { def_id: _, field },
                                 ) = other_e.kind()
                                 {
-                                    field == &i && &e_inner.erase_spans() == other_e_inner
+                                    field == &i && &e_inner.erase_metadata() == other_e_inner
                                 } else {
                                     false
                                 }

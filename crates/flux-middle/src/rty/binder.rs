@@ -2,7 +2,7 @@ use std::slice;
 
 pub use flux_arc_interner::{List, impl_slice_internable};
 use flux_common::tracked_span_bug;
-use flux_macros::{TypeFoldable, TypeVisitable};
+use flux_macros::TypeVisitable;
 use flux_rustc_bridge::{
     ToRustc,
     ty::{BoundRegion, BoundRegionKind, Region},
@@ -252,9 +252,7 @@ where
     }
 }
 
-#[derive(
-    Clone, PartialEq, Eq, Hash, Debug, TyEncodable, TyDecodable, TypeVisitable, TypeFoldable,
-)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, TyEncodable, TyDecodable, TypeVisitable)]
 pub enum BoundVariableKind {
     Region(BoundRegionKind),
     Refine(Sort, InferMode, BoundReftKind),

@@ -1571,7 +1571,7 @@ impl Axiom {
                 expr.super_visit_with(self)?;
                 // Skip applications under a binder or containing one
                 if self.depth == 0 && self.binders == binders && self.is_uif_app(expr) {
-                    let expr = expr.erase_spans();
+                    let expr = expr.erase_metadata();
                     if !self.patterns.contains(&expr) {
                         self.patterns.push(expr);
                     }
