@@ -536,7 +536,7 @@ impl Expr {
 
         impl Simplify<'_> {
             fn simplify_node(&mut self, e: Expr) -> Expr {
-                if self.assumed_preds.get(&e.erase_spans()).is_some() {
+                if self.assumed_preds.get(&e.erase_metadata()).is_some() {
                     return Expr::tt();
                 }
                 match e.simplify_step() {
