@@ -2360,6 +2360,9 @@ pub(crate) mod pretty {
 
 impl Expr {
     /// Simplify one expression node.
+    /// Note that this only recurses when creating a new node, e.g.
+    /// when we make (not n) and n is the constant True, we want to
+    /// simplify it to false.
     pub fn simplify_node(self) -> Self {
         self.fold_constants()
             .simplify_bools()
