@@ -499,7 +499,7 @@ impl BoundVarLayerMap {
 
 #[derive(Default)]
 pub struct BoundVarEnv {
-    name_gen: IndexGen<FreshBoundVarName>,
+    name_gen: IndexGen<BoundVarName>,
     layers: RefCell<Vec<BoundVarLayer>>,
     used_names: RefCell<Vec<FxHashSet<Symbol>>>,
 }
