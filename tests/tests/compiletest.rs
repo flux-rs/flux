@@ -1,7 +1,13 @@
 #![feature(custom_test_frameworks)]
 #![test_runner(test_runner)]
 
-use std::{env, path::PathBuf, str::FromStr};
+use std::{
+    collections::HashSet,
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    str::FromStr,
+};
 
 use compiletest_rs::{Config, common::Mode};
 use flux_sysroot::{
@@ -133,5 +139,84 @@ fn test_runner(_: &[&()]) {
         config.mode = Mode::Ui;
         config.src_base = path;
         compiletest_rs::run_tests(&config);
+        let wick = config.src_base.join("wick");
+        if wick.exists() {
+            run_wick_tests(&config, &flags, &wick);
+        }
     }
+}
+
+// Unlike the surface UI tests, Wick accepts any single round of fixes that verifies.
+fn run_wick_tests(config: &Config, flags: &[String], dir: &Path) {
+    let mut failed = Vec::new();
+    let mut count = 0;
+    for file in fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .sorted()
+    {
+        if file.extension().is_none_or(|ext| ext != "rs") {
+            continue;
+        }
+        let name = format!("rustfix/wick/{}", file.file_name().unwrap().to_string_lossy());
+        if !config.filters.is_empty() && !config.filters.iter().any(|s| name.contains(s)) {
+            continue;
+        }
+        count += 1;
+        match check_wick_fix(config, flags, &file) {
+            Ok(()) => println!("test {name} ... ok"),
+            Err(err) => {
+                eprintln!("test {name} ... FAILED\n{err}");
+                failed.push(name);
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{} of {count} Wick tests failed: {failed:?}", failed.len());
+}
+
+fn check_wick_fix(
+    config: &Config,
+    flags: &[String],
+    file: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let out = tempfile::tempdir()?;
+    let mut driver = Command::new(&config.rustc_path);
+    driver.args(flags).arg("--out-dir").arg(out.path());
+    let initial = driver
+        .args(["--error-format=json", "-Fsuggestions=true", "-Ffix-suggestions"])
+        .arg(file)
+        .output()?;
+    let diagnostics = std::str::from_utf8(&initial.stderr)?;
+    if initial.status.code() != Some(1) {
+        return Err(format!(
+            "expected a verification failure, got {}\n{diagnostics}",
+            initial.status
+        )
+        .into());
+    }
+    let suggestions = rustfix::get_suggestions_from_json(
+        diagnostics,
+        &HashSet::new(),
+        rustfix::Filter::MachineApplicableOnly,
+    )?;
+    let original = fs::read_to_string(file)?;
+    let fixed = rustfix::apply_suggestions(&original, &suggestions)?;
+    if fixed == original {
+        return Err(format!("no machine-applicable fix\n{diagnostics}").into());
+    }
+
+    // Keep relative #[path] imports working, without creating a .fixed snapshot.
+    let tmp = tempfile::NamedTempFile::new_in(file.parent().unwrap())?;
+    fs::write(tmp.path(), &fixed)?;
+    let result = Command::new(&config.rustc_path)
+        .args(flags)
+        .arg("--out-dir")
+        .arg(out.path())
+        .args(["--crate-name=wick_fixed", "-Fsuggestions=false"])
+        .arg(tmp.path())
+        .output()?;
+    if !result.status.success() {
+        return Err(format!("{fixed}\n{}", String::from_utf8_lossy(&result.stderr)).into());
+    }
+    Ok(())
 }

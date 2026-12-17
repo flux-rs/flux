@@ -1,8 +1,3 @@
-//@run-rustfix
-//@normalize-stderr-test: "(?s).*" -> ""
-//@rustfix-only-machine-applicable
-//@compile-flags: -Fsuggestions=true -Ffix-suggestions
-
 #[flux::refined_by(i: int, o: int)]
 enum NeuralNetwork {
     #[flux::variant((usize[@i], usize[@o]) -> NeuralNetwork[i, o])]

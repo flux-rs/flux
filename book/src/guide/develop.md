@@ -107,6 +107,11 @@ skip adding a `.stderr`.
 Tests requiring `flux_rs` or extern specs live in `tests/with_deps/rustfix/` and use
 the same conventions.
 
+For Wick inference tests in `tests/with_deps/rustfix/wick/`, add just a `.rs`
+file, without UI directives or snapshots. The runner requires the original
+program to fail, applies one round of machine-applicable fixes, and checks the
+changed program with suggestions disabled. Run `cargo x test rustfix/wick`.
+
 #### Generating expected output
 
 You can generate the `.fixed` and `.stderr` files if your test is on behavior that

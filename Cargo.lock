@@ -2038,6 +2038,8 @@ dependencies = [
  "compiletest_rs",
  "flux-sysroot",
  "itertools 0.15.0",
+ "rustfix",
+ "tempfile",
 ]
 
 [[package]]
