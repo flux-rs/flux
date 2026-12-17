@@ -139,15 +139,15 @@ fn test_runner(_: &[&()]) {
         config.mode = Mode::Ui;
         config.src_base = path;
         compiletest_rs::run_tests(&config);
-        let wick = config.src_base.join("wick");
-        if wick.exists() {
-            run_wick_tests(&config, &flags, &wick);
+        let suggestions = config.src_base.join("suggestions");
+        if suggestions.exists() {
+            run_suggestion_tests(&config, &flags, &suggestions);
         }
     }
 }
 
-// Unlike the surface UI tests, Wick accepts any single round of fixes that verifies.
-fn run_wick_tests(config: &Config, flags: &[String], dir: &Path) {
+// Suggestion tests accept any single round of fixes that verifies.
+fn run_suggestion_tests(config: &Config, flags: &[String], dir: &Path) {
     let mut failed = Vec::new();
     let mut count = 0;
     for file in fs::read_dir(dir)
@@ -158,12 +158,12 @@ fn run_wick_tests(config: &Config, flags: &[String], dir: &Path) {
         if file.extension().is_none_or(|ext| ext != "rs") {
             continue;
         }
-        let name = format!("rustfix/wick/{}", file.file_name().unwrap().to_string_lossy());
+        let name = format!("rustfix/suggestions/{}", file.file_name().unwrap().to_string_lossy());
         if !config.filters.is_empty() && !config.filters.iter().any(|s| name.contains(s)) {
             continue;
         }
         count += 1;
-        match check_wick_fix(config, flags, &file) {
+        match check_suggestion_fix(config, flags, &file) {
             Ok(()) => println!("test {name} ... ok"),
             Err(err) => {
                 eprintln!("test {name} ... FAILED\n{err}");
@@ -171,10 +171,10 @@ fn run_wick_tests(config: &Config, flags: &[String], dir: &Path) {
             }
         }
     }
-    assert!(failed.is_empty(), "{} of {count} Wick tests failed: {failed:?}", failed.len());
+    assert!(failed.is_empty(), "{} of {count} suggestion tests failed: {failed:?}", failed.len());
 }
 
-fn check_wick_fix(
+fn check_suggestion_fix(
     config: &Config,
     flags: &[String],
     file: &Path,
@@ -212,7 +212,7 @@ fn check_wick_fix(
         .args(flags)
         .arg("--out-dir")
         .arg(out.path())
-        .args(["--crate-name=wick_fixed", "-Fsuggestions=false"])
+        .args(["--crate-name=suggestion_fixed", "-Fsuggestions=false"])
         .arg(tmp.path())
         .output()?;
     if !result.status.success() {
