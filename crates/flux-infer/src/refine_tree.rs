@@ -403,13 +403,13 @@ impl Node {
                     *pred = pred.reduce(genv).simplify(assumed_preds);
                 }
                 pred.visit_conj(|conjunct| {
-                    assumed_preds.insert(conjunct.erase_spans(), ());
+                    assumed_preds.insert(conjunct.erase_metadata(), ());
                 });
             }
             NodeKind::Root(_, assumptions) => {
                 for pred in assumptions {
                     pred.visit_conj(|conjunct| {
-                        assumed_preds.insert(conjunct.erase_spans(), ());
+                        assumed_preds.insert(conjunct.erase_metadata(), ());
                     });
                 }
             }

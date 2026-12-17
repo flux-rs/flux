@@ -191,7 +191,6 @@ where
                                     return Ok(rty::Expr::bvar(
                                         rty::DebruijnIndex::from_usize(depth),
                                         BoundVar::from_usize(idx),
-                                        rty::BoundReftKind::Anon,
                                     ));
                                 }
                             }

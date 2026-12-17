@@ -784,11 +784,10 @@ where
     vars.into_iter()
         .enumerate()
         .filter_map(|(i, var_kind)| {
-            if let rty::BoundVariableKind::Refine(sort, _, reft_kind) = var_kind
+            if let rty::BoundVariableKind::Refine(sort, ..) = var_kind
                 && is_weak_kvar_sort(sort)
             {
-                let bound_reft = rty::BoundReft { var: rty::BoundVar::from(i), kind: *reft_kind };
-                Some((rty::Var::Bound(INNERMOST, bound_reft), sort.clone()))
+                Some((rty::Var::Bound(INNERMOST, rty::BoundVar::from(i)), sort.clone()))
             } else {
                 None
             }

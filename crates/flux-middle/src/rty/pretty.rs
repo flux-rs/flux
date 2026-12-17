@@ -356,7 +356,7 @@ impl Pretty for IdxFmt {
                 {
                     // If they are all meant to be removed, we can elide the entire index.
                     if var_fields.iter().all(|var| {
-                        if let Var::Bound(debruijn, BoundReft { var, .. }) = var {
+                        if let Var::Bound(debruijn, var) = var {
                             cx.bvar_env
                                 .should_remove_var(*debruijn, *var)
                                 .unwrap_or(false)
@@ -365,7 +365,7 @@ impl Pretty for IdxFmt {
                         }
                     }) {
                         var_fields.iter().for_each(|var| {
-                            let Var::Bound(debruijn, BoundReft { var, .. }) = var else {
+                            let Var::Bound(debruijn, var) = var else {
                                 // We just checked that all of the vars are bound
                                 // and meant to be removed
                                 unreachable!();
@@ -380,7 +380,7 @@ impl Pretty for IdxFmt {
                     } else {
                         let mut fields = var_fields.into_iter().map(|var_e| {
                             match var_e {
-                                Var::Bound(debruijn, BoundReft { var, .. })
+                                Var::Bound(debruijn, var)
                                     if let Some((seen, layer_type)) =
                                         cx.bvar_env.check_if_seen_fn_root_bvar(debruijn, var)
                                         && !seen =>
@@ -424,7 +424,7 @@ impl Pretty for IdxFmt {
             // we check to do first.
             //
             // TODO: handle more complicated cases such as structs.
-            ExprKind::Var(Var::Bound(debruijn, BoundReft { var, .. })) => {
+            ExprKind::Var(Var::Bound(debruijn, var)) => {
                 if cx
                     .bvar_env
                     .should_remove_var(*debruijn, *var)
