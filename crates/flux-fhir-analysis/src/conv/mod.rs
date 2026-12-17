@@ -2618,22 +2618,22 @@ impl Env {
     }
 
     fn lookup(&self, var: &fhir::PathExpr) -> LookupResult {
-        let (_, id) = var.res.expect_param();
+        let (_, param_id) = var.res.expect_param();
         for (i, layer) in self.layers.iter().rev().enumerate() {
-            if let Some((idx, _)) = layer.get(id) {
+            if let Some(idx) = layer.get_index_of(param_id) {
                 let debruijn = DebruijnIndex::from_usize(i);
                 let kind =
                     LookupResultKind::Bound { debruijn, index: idx as u32, kind: layer.kind };
                 return LookupResult { var_span: var.span, kind };
             }
         }
-        if let Some((idx, _, name)) = self.early_params.get_full(&id) {
+        if let Some((idx, _, name)) = self.early_params.get_full(&param_id) {
             LookupResult {
                 var_span: var.span,
                 kind: LookupResultKind::EarlyParam { index: idx as u32, name: *name },
             }
         } else {
-            span_bug!(var.span, "no entry found for key: `{:?}`", id);
+            span_bug!(var.span, "no entry found for key: `{:?}`", param_id);
         }
     }
 
@@ -2680,9 +2680,8 @@ impl Layer {
         Self::new(results, params, LayerKind::Coalesce(def_id))
     }
 
-    fn get(&self, name: impl Borrow<fhir::ParamId>) -> Option<(usize, &ParamEntry)> {
-        let (idx, _, entry) = self.map.get_full(name.borrow())?;
-        Some((idx, entry))
+    fn get_index_of(&self, name: impl Borrow<fhir::ParamId>) -> Option<usize> {
+        self.map.get_index_of(name.borrow())
     }
 
     fn into_bound_vars(self, genv: GlobalEnv) -> QueryResult<List<rty::BoundVariableKind>> {
