@@ -2428,8 +2428,6 @@ impl Expr {
     /// inequalities and boolean operations.
     pub fn simplify_bools(self) -> Self {
         let span = self.span();
-        let is_total =
-            |s: &Sort| matches!(s, Sort::Int | Sort::Real | Sort::Char | Sort::BitVec(_));
         match self.kind() {
             ExprKind::UnaryOp(UnOp::Not, inner) => {
                 match inner.kind() {
@@ -2437,16 +2435,16 @@ impl Expr {
                     ExprKind::UnaryOp(UnOp::Not, a) => a.clone(),
 
                     // Flipped Inequalities
-                    ExprKind::BinaryOp(BinOp::Le(s), a, b) if is_total(s) => {
+                    ExprKind::BinaryOp(BinOp::Le(s), a, b) if s.is_total() => {
                         Expr::binary_op(BinOp::Gt(s.clone()), a, b).at_opt(span)
                     }
-                    ExprKind::BinaryOp(BinOp::Lt(s), a, b) if is_total(s) => {
+                    ExprKind::BinaryOp(BinOp::Lt(s), a, b) if s.is_total() => {
                         Expr::binary_op(BinOp::Ge(s.clone()), a, b).at_opt(span)
                     }
-                    ExprKind::BinaryOp(BinOp::Ge(s), a, b) if is_total(s) => {
+                    ExprKind::BinaryOp(BinOp::Ge(s), a, b) if s.is_total() => {
                         Expr::binary_op(BinOp::Lt(s.clone()), a, b).at_opt(span)
                     }
-                    ExprKind::BinaryOp(BinOp::Gt(s), a, b) if is_total(s) => {
+                    ExprKind::BinaryOp(BinOp::Gt(s), a, b) if s.is_total() => {
                         Expr::binary_op(BinOp::Le(s.clone()), a, b).at_opt(span)
                     }
 
@@ -2487,12 +2485,10 @@ impl Expr {
         let span = self.span();
         match self.kind() {
             ExprKind::BinaryOp(BinOp::Mul(_), a, b) => {
-                let is_minus_one = |e: &Expr| matches!(e.kind(), ExprKind::Constant(c) if *c == Constant::from(-1));
-
-                if is_minus_one(b) {
+                if b.matches_num(-1) {
                     return a.neg().at_opt(span);
                 }
-                if is_minus_one(a) {
+                if a.matches_num(-1) {
                     return b.neg().at_opt(span);
                 }
 
@@ -2512,26 +2508,26 @@ impl Expr {
         }
     }
 
+    fn matches_num(&self, num: i32) -> bool {
+        matches!(self.kind(), ExprKind::Constant(c) if *c == Constant::from(num))
+    }
+
     /// Integer shifts and inequality rearrangement
     pub fn simplify_bounds(self) -> Self {
         let span = self.span();
         match self.kind() {
             ExprKind::BinaryOp(op, a, b) => {
-                let is_minus_one = |e: &Expr| matches!(e.kind(), ExprKind::Constant(c) if *c == Constant::from(-1));
-                let is_zero =
-                    |e: &Expr| matches!(e.kind(), ExprKind::Constant(c) if *c == Constant::from(0));
-
                 // Important: this logic only applies if the operators are specifically typed for integers
                 match op {
                     BinOp::Gt(Sort::Int) => {
                         // X > -1  ==>  X >= 0
-                        if is_minus_one(b) {
+                        if b.matches_num(-1) {
                             return Expr::binary_op(BinOp::Ge(Sort::Int), a, Expr::zero())
                                 .at_opt(span)
                                 .simplify_bounds();
                         }
                         // X - Y > 0  ==>  X > Y
-                        if is_zero(b)
+                        if b.matches_num(0)
                             && let ExprKind::BinaryOp(BinOp::Sub(Sort::Int), x, y) = a.kind()
                         {
                             return Expr::binary_op(BinOp::Gt(Sort::Int), x, y).at_opt(span);
@@ -2539,7 +2535,7 @@ impl Expr {
                     }
                     BinOp::Ge(Sort::Int) => {
                         // X - Y >= 0  ==>  X >= Y
-                        if is_zero(b)
+                        if b.matches_num(0)
                             && let ExprKind::BinaryOp(BinOp::Sub(Sort::Int), x, y) = a.kind()
                         {
                             return Expr::binary_op(BinOp::Ge(Sort::Int), x, y).at_opt(span);
@@ -2547,7 +2543,7 @@ impl Expr {
                     }
                     BinOp::Lt(Sort::Int) => {
                         // X - Y < 0  ==>  X < Y
-                        if is_zero(b)
+                        if b.matches_num(0)
                             && let ExprKind::BinaryOp(BinOp::Sub(Sort::Int), x, y) = a.kind()
                         {
                             return Expr::binary_op(BinOp::Lt(Sort::Int), x, y).at_opt(span);
@@ -2555,13 +2551,13 @@ impl Expr {
                     }
                     BinOp::Le(Sort::Int) => {
                         // X <= -1  ==>  X < 0
-                        if is_minus_one(b) {
+                        if b.matches_num(-1) {
                             return Expr::binary_op(BinOp::Lt(Sort::Int), a, Expr::zero())
                                 .at_opt(span)
                                 .simplify_bounds();
                         }
                         // X - Y <= 0  ==>  X <= Y
-                        if is_zero(b)
+                        if b.matches_num(0)
                             && let ExprKind::BinaryOp(BinOp::Sub(Sort::Int), x, y) = a.kind()
                         {
                             return Expr::binary_op(BinOp::Le(Sort::Int), x, y).at_opt(span);
