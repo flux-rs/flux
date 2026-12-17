@@ -1,0 +1,15 @@
+//@run-rustfix
+//@normalize-stderr-test: "(?s).*" -> ""
+//@rustfix-only-machine-applicable
+//@compile-flags: -Fsuggestions=true -Ffix-suggestions
+
+#[flux::no_suggestions]
+#[path = "../../../lib/rmat.rs"]
+mod rmat;
+
+use rmat::RMat;
+
+#[flux_rs::sig(fn(usize[@n], &crate::rmat::RMat<f32>[@a], usize[@j], usize[@i]) -> f32 requires i < a.rows && j < a.cols && n - 1 < a.cols && i < a.rows && n >= 1)]
+fn init_ratio_c(n: usize, a: &RMat<f32>, j: usize, i: usize) -> f32 {
+    *a.get(i, j) / *a.get(i, n - 1)
+}
