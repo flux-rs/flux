@@ -1396,9 +1396,8 @@ impl KVarGen {
                     .cloned()
                     .enumerate()
                     .flat_map(move |(idx, var)| {
-                        if let rty::BoundVariableKind::Refine(sort, _, kind) = var {
-                            let br = rty::BoundReft { var: BoundVar::from_usize(idx), kind };
-                            Some((rty::Var::Bound(debruijn, br), sort))
+                        if let rty::BoundVariableKind::Refine(sort, ..) = var {
+                            Some((rty::Var::Bound(debruijn, BoundVar::from_usize(idx)), sort))
                         } else {
                             None
                         }
@@ -1560,11 +1559,11 @@ impl<'genv, 'tcx> ExprEncodingCtxt<'genv, 'tcx> {
                     })
                     .into()
             }
-            rty::Var::Bound(debruijn, breft) => {
+            rty::Var::Bound(debruijn, var) => {
                 self.local_var_env
-                    .get_late_bvar(*debruijn, breft.var)
+                    .get_late_bvar(*debruijn, *var)
                     .unwrap_or_else(|| {
-                        span_bug!(self.def_span(), "no entry found for late bound var: `{breft:?}`")
+                        span_bug!(self.def_span(), "no entry found for late bound var: `{var:?}`")
                     })
                     .into()
             }

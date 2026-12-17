@@ -204,12 +204,12 @@ impl Expr {
     }
 
     pub fn nu() -> Expr {
-        Expr::bvar(INNERMOST, BoundVar::ZERO, BoundReftKind::Anon)
+        Expr::bvar(INNERMOST, BoundVar::ZERO)
     }
 
     pub fn is_nu(&self) -> bool {
         if let ExprKind::Var(Var::Bound(INNERMOST, var)) = self.kind()
-            && var.var == BoundVar::ZERO
+            && *var == BoundVar::ZERO
         {
             true
         } else {
@@ -233,8 +233,8 @@ impl Expr {
         Var::EVar(evid).to_expr()
     }
 
-    pub fn bvar(debruijn: DebruijnIndex, var: BoundVar, kind: BoundReftKind) -> Expr {
-        Var::Bound(debruijn, BoundReft { var, kind }).to_expr()
+    pub fn bvar(debruijn: DebruijnIndex, var: BoundVar) -> Expr {
+        Var::Bound(debruijn, var).to_expr()
     }
 
     pub fn early_param(index: u32, name: Symbol) -> Expr {
@@ -459,7 +459,7 @@ impl Expr {
     /// mostly for filtering predicates when pretty printing but also to simplify types in general.
     pub fn is_trivially_true(&self) -> bool {
         self.is_true()
-            || matches!(self.kind(), ExprKind::BinaryOp(BinOp::Eq | BinOp::Iff | BinOp::Imp, e1, e2) if e1.erase_spans() == e2.erase_spans())
+            || matches!(self.kind(), ExprKind::BinaryOp(BinOp::Eq | BinOp::Iff | BinOp::Imp, e1, e2) if e1.erase_metadata() == e2.erase_metadata())
     }
 
     /// Simple syntactic check to see if the expression is a trivially false predicate.
@@ -521,7 +521,7 @@ impl Expr {
 
         impl TypeFolder for Simplify<'_> {
             fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if self.assumed_preds.get(&expr.erase_spans()).is_some() {
+                if self.assumed_preds.get(&expr.erase_metadata()).is_some() {
                     return Expr::tt();
                 }
                 let span = expr.span();
@@ -605,7 +605,7 @@ impl Expr {
 
     pub fn eta_expand_abs(&self, inputs: &BoundVariableKinds, output: Sort) -> Lambda {
         let args = (0..inputs.len())
-            .map(|idx| Expr::bvar(INNERMOST, BoundVar::from_usize(idx), BoundReftKind::Anon))
+            .map(|idx| Expr::bvar(INNERMOST, BoundVar::from_usize(idx)))
             .collect();
         let body = Expr::app(self, List::empty(), args);
         Lambda::bind_with_vars(body, inputs.clone(), output)
@@ -661,43 +661,25 @@ impl Expr {
         self.visit_with(&mut HasEvars).is_break()
     }
 
-    pub fn erase_spans(&self) -> Expr {
-        struct SpanEraser;
-        impl TypeFolder for SpanEraser {
+    /// Erases information that doesn't change the meaning of the expression, i.e., spans and the
+    /// names of refinement variables in binders. Use it to compare expressions syntactically.
+    pub fn erase_metadata(&self) -> Expr {
+        struct MetadataEraser;
+        impl TypeFolder for MetadataEraser {
             fn fold_expr(&mut self, e: &Expr) -> Expr {
                 e.super_fold_with(self).at_opt(None)
             }
-        }
-        self.fold_with(&mut SpanEraser)
-    }
 
-    /// Replaces [`BoundReftKind::Named(..)`] in [`Var::Bound(..)`] with
-    /// [`BoundReftKind::Anon`]. This is to ensure that expr equality works
-    /// properly --- the names are just annotations that do not change the
-    /// expressions themselves.
-    ///
-    /// If you think you need this function, you may be looking for
-    /// [`Expr::erase_metadata()`].
-    pub fn erase_bound_reft_kind(&self) -> Expr {
-        struct BoundReftKindEraser;
-        impl TypeFolder for BoundReftKindEraser {
-            fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if let ExprKind::Var(Var::Bound(
-                    db_index,
-                    BoundReft { var, kind: BoundReftKind::Named(_) },
-                )) = expr.kind()
-                {
-                    Expr::bvar(*db_index, *var, BoundReftKind::Anon)
-                } else {
-                    expr.super_fold_with(self)
+            fn fold_bound_var_kind(&mut self, var: &BoundVariableKind) -> BoundVariableKind {
+                match var.super_fold_with(self) {
+                    BoundVariableKind::Refine(sort, mode, _) => {
+                        BoundVariableKind::Refine(sort, mode, BoundReftKind::Anon)
+                    }
+                    var @ BoundVariableKind::Region(_) => var,
                 }
             }
         }
-        self.fold_with(&mut BoundReftKindEraser)
-    }
-
-    pub fn erase_metadata(&self) -> Expr {
-        self.erase_spans().erase_bound_reft_kind()
+        self.fold_with(&mut MetadataEraser)
     }
 
     /// Binary relations are lifted to tuples and ADTs, so e.g.
@@ -1288,16 +1270,10 @@ pub struct EarlyReftParam {
     pub name: Symbol,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Encodable, Decodable, Debug)]
-pub struct BoundReft {
-    pub var: BoundVar,
-    pub kind: BoundReftKind,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, TyEncodable, TyDecodable)]
 pub enum Var {
     Free(Name),
-    Bound(DebruijnIndex, BoundReft),
+    Bound(DebruijnIndex, BoundVar),
     EarlyParam(EarlyReftParam),
     EVar(EVid),
     ConstGeneric(ParamConst),
@@ -1440,14 +1416,14 @@ impl Var {
 
     pub fn shift_in(&self, amount: u32) -> Self {
         match self {
-            Var::Bound(idx, breft) => Var::Bound(idx.shifted_in(amount), *breft),
+            Var::Bound(idx, var) => Var::Bound(idx.shifted_in(amount), *var),
             _ => *self,
         }
     }
 
     pub fn shift_out(&self, amount: u32) -> Self {
         match self {
-            Var::Bound(idx, breft) => Var::Bound(idx.shifted_out(amount), *breft),
+            Var::Bound(idx, var) => Var::Bound(idx.shifted_out(amount), *var),
             _ => *self,
         }
     }
@@ -2074,7 +2050,7 @@ pub(crate) mod pretty {
     impl Pretty for Var {
         fn fmt(&self, cx: &PrettyCx, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
-                Var::Bound(debruijn, var) => cx.fmt_bound_reft(*debruijn, *var, f),
+                Var::Bound(debruijn, var) => cx.fmt_bound_var(*debruijn, *var, f),
                 Var::EarlyParam(var) => w!(cx, f, "{}", ^var.name),
                 Var::Free(name) => w!(cx, f, "{:?}", ^name),
                 Var::EVar(evar) => w!(cx, f, "{:?}", ^evar),

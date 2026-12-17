@@ -11,13 +11,13 @@ use rustc_hash::FxHashSet;
 use rustc_type_ir::{BoundVar, DebruijnIndex, INNERMOST};
 
 use super::{
-    BaseTy, Binder, BoundVariableKinds, Const, EVid, EarlyReftParam, Ensures, Expr, ExprKind,
-    GenericArg, Name, OutlivesPredicate, PolyFuncSort, PtrKind, ReBound, ReErased, Region, Sort,
-    SubsetTy, Ty, TyKind, TyOrBase, reduce::Reducer,
+    BaseTy, Binder, BoundVariableKind, BoundVariableKinds, Const, EVid, EarlyReftParam, Ensures,
+    Expr, ExprKind, GenericArg, Name, OutlivesPredicate, PolyFuncSort, PtrKind, ReBound, ReErased,
+    Region, Sort, SubsetTy, Ty, TyKind, TyOrBase, reduce::Reducer,
 };
 use crate::{
     global_env::GlobalEnv,
-    rty::{BoundReft, BoundRegion, Var, VariantSig, expr::HoleKind},
+    rty::{BoundRegion, Var, VariantSig, expr::HoleKind},
 };
 
 pub trait TypeVisitor: Sized {
@@ -50,6 +50,13 @@ pub trait FallibleTypeFolder: Sized {
     fn try_enter_binder(&mut self, _vars: &BoundVariableKinds) {}
 
     fn try_exit_binder(&mut self) {}
+
+    fn try_fold_bound_var_kind(
+        &mut self,
+        var: &BoundVariableKind,
+    ) -> Result<BoundVariableKind, Self::Error> {
+        var.try_super_fold_with(self)
+    }
 
     fn try_fold_sort(&mut self, sort: &Sort) -> Result<Sort, Self::Error> {
         sort.try_super_fold_with(self)
@@ -84,6 +91,10 @@ pub trait TypeFolder: FallibleTypeFolder<Error = !> {
     fn enter_binder(&mut self, _vars: &BoundVariableKinds) {}
 
     fn exit_binder(&mut self) {}
+
+    fn fold_bound_var_kind(&mut self, var: &BoundVariableKind) -> BoundVariableKind {
+        var.super_fold_with(self)
+    }
 
     fn fold_sort(&mut self, sort: &Sort) -> Sort {
         sort.super_fold_with(self)
@@ -126,6 +137,13 @@ where
 
     fn try_exit_binder(&mut self) {
         self.exit_binder();
+    }
+
+    fn try_fold_bound_var_kind(
+        &mut self,
+        var: &BoundVariableKind,
+    ) -> Result<BoundVariableKind, Self::Error> {
+        Ok(self.fold_bound_var_kind(var))
     }
 
     fn try_fold_sort(&mut self, sort: &Sort) -> Result<Sort, Self::Error> {
@@ -272,7 +290,7 @@ pub trait TypeVisitable: Sized {
         impl TypeVisitor for RedundantBVarFinder {
             // Here we count all times we see a bvar
             fn visit_expr(&mut self, e: &Expr) -> ControlFlow<Self::BreakTy> {
-                if let ExprKind::Var(Var::Bound(debruijn, BoundReft { var, .. })) = e.kind()
+                if let ExprKind::Var(Var::Bound(debruijn, var)) = e.kind()
                     && debruijn == &self.current_index
                 {
                     self.total_bvar_occurrences
@@ -290,15 +308,14 @@ pub trait TypeVisitable: Sized {
                 // to an index or as the direct arguments to a Ctor in an index.
                 if let TyKind::Indexed(_bty, expr) = ty.kind() {
                     match expr.kind() {
-                        ExprKind::Var(Var::Bound(debruijn, BoundReft { var, .. })) => {
+                        ExprKind::Var(Var::Bound(debruijn, var)) => {
                             if debruijn == &self.current_index {
                                 self.bvars_appearing_in_index.insert(*var);
                             }
                         }
                         ExprKind::Ctor(_ctor, exprs) => {
                             exprs.iter().for_each(|expr| {
-                                if let ExprKind::Var(Var::Bound(debruijn, BoundReft { var, .. })) =
-                                    expr.kind()
+                                if let ExprKind::Var(Var::Bound(debruijn, var)) = expr.kind()
                                     && debruijn == &self.current_index
                                 {
                                     self.bvars_appearing_in_index.insert(*var);
@@ -458,10 +475,10 @@ pub trait TypeFoldable: TypeVisitable {
             }
 
             fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if let ExprKind::Var(Var::Bound(debruijn, breft)) = expr.kind()
+                if let ExprKind::Var(Var::Bound(debruijn, var)) = expr.kind()
                     && debruijn == &self.current_index
                 {
-                    Expr::bvar(*debruijn, breft.var + self.amount, breft.kind)
+                    Expr::bvar(*debruijn, *var + self.amount)
                 } else {
                     expr.super_fold_with(self)
                 }
@@ -496,10 +513,10 @@ pub trait TypeFoldable: TypeVisitable {
             }
 
             fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if let ExprKind::Var(Var::Bound(debruijn, breft)) = expr.kind()
+                if let ExprKind::Var(Var::Bound(debruijn, var)) = expr.kind()
                     && *debruijn >= self.current_index
                 {
-                    Expr::bvar(debruijn.shifted_in(self.amount), breft.var, breft.kind)
+                    Expr::bvar(debruijn.shifted_in(self.amount), *var)
                 } else {
                     expr.super_fold_with(self)
                 }
@@ -534,10 +551,10 @@ pub trait TypeFoldable: TypeVisitable {
             }
 
             fn fold_expr(&mut self, expr: &Expr) -> Expr {
-                if let ExprKind::Var(Var::Bound(debruijn, breft)) = expr.kind()
+                if let ExprKind::Var(Var::Bound(debruijn, var)) = expr.kind()
                     && debruijn >= &self.current_index
                 {
-                    Expr::bvar(debruijn.shifted_out(self.amount), breft.var, breft.kind)
+                    Expr::bvar(debruijn.shifted_out(self.amount), *var)
                 } else {
                     expr.super_fold_with(self)
                 }
@@ -626,6 +643,24 @@ impl TypeSuperVisitable for Sort {
 impl TypeFoldable for Sort {
     fn try_fold_with<F: FallibleTypeFolder>(&self, folder: &mut F) -> Result<Self, F::Error> {
         folder.try_fold_sort(self)
+    }
+}
+
+impl TypeFoldable for BoundVariableKind {
+    fn try_fold_with<F: FallibleTypeFolder>(&self, folder: &mut F) -> Result<Self, F::Error> {
+        folder.try_fold_bound_var_kind(self)
+    }
+}
+
+impl TypeSuperFoldable for BoundVariableKind {
+    fn try_super_fold_with<F: FallibleTypeFolder>(&self, folder: &mut F) -> Result<Self, F::Error> {
+        let var = match self {
+            BoundVariableKind::Region(kind) => BoundVariableKind::Region(*kind),
+            BoundVariableKind::Refine(sort, mode, kind) => {
+                BoundVariableKind::Refine(sort.try_fold_with(folder)?, *mode, *kind)
+            }
+        };
+        Ok(var)
     }
 }
 

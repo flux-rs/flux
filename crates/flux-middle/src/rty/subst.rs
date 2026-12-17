@@ -16,7 +16,7 @@ pub(super) struct BoundVarReplacer<D> {
 pub trait BoundVarReplacerDelegate {
     type Error = !;
 
-    fn replace_expr(&mut self, var: BoundReft) -> Result<Expr, Self::Error>;
+    fn replace_expr(&mut self, var: BoundVar) -> Result<Expr, Self::Error>;
     fn replace_region(&mut self, br: BoundRegion) -> Result<Region, Self::Error>;
 }
 
@@ -28,7 +28,7 @@ pub(crate) struct FnMutDelegate<F1, F2, E = !> {
 
 impl<F1, F2, E> FnMutDelegate<F1, F2, E>
 where
-    F1: FnMut(BoundReft) -> Result<Expr, E>,
+    F1: FnMut(BoundVar) -> Result<Expr, E>,
     F2: FnMut(BoundRegion) -> Result<Region, E>,
 {
     pub(crate) fn new(exprs: F1, regions: F2) -> Self {
@@ -38,12 +38,12 @@ where
 
 impl<F1, F2, E> BoundVarReplacerDelegate for FnMutDelegate<F1, F2, E>
 where
-    F1: FnMut(BoundReft) -> Result<Expr, E>,
+    F1: FnMut(BoundVar) -> Result<Expr, E>,
     F2: FnMut(BoundRegion) -> Result<Region, E>,
 {
     type Error = E;
 
-    fn replace_expr(&mut self, var: BoundReft) -> Result<Expr, E> {
+    fn replace_expr(&mut self, var: BoundVar) -> Result<Expr, E> {
         (self.exprs)(var)
     }
 
@@ -73,16 +73,16 @@ where
     }
 
     fn try_fold_expr(&mut self, e: &Expr) -> Result<Expr, D::Error> {
-        if let ExprKind::Var(Var::Bound(debruijn, breft)) = e.kind() {
+        if let ExprKind::Var(Var::Bound(debruijn, var)) = e.kind() {
             match debruijn.cmp(&self.current_index) {
-                Ordering::Less => Ok(Expr::bvar(*debruijn, breft.var, breft.kind)),
+                Ordering::Less => Ok(Expr::bvar(*debruijn, *var)),
                 Ordering::Equal => {
                     Ok(self
                         .delegate
-                        .replace_expr(*breft)?
+                        .replace_expr(*var)?
                         .shift_in_escaping(self.current_index.as_u32()))
                 }
-                Ordering::Greater => Ok(Expr::bvar(debruijn.shifted_out(1), breft.var, breft.kind)),
+                Ordering::Greater => Ok(Expr::bvar(debruijn.shifted_out(1), *var)),
             }
         } else {
             e.try_super_fold_with(self)

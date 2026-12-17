@@ -246,7 +246,7 @@ impl HoisterDelegate for &mut LocalHoister {
             let kind = if let Some(name) = self.name { BoundReftKind::Named(name) } else { kind };
             self.vars
                 .push(BoundVariableKind::Refine(sort.clone(), mode, kind));
-            Expr::bvar(INNERMOST, BoundVar::from_usize(idx), kind)
+            Expr::bvar(INNERMOST, BoundVar::from_usize(idx))
         })
     }
 
