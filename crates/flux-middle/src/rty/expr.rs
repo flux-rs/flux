@@ -1186,6 +1186,81 @@ pub enum HoleKind {
     Expr(Sort),
 }
 
+pub struct KVarArgsBuilder {
+    levels: Vec<Vec<(Expr, Sort)>>,
+}
+
+impl KVarArgsBuilder {
+    pub fn new(
+        binders: &[BoundVariableKinds],
+        scope: impl IntoIterator<Item = (Var, Sort)>,
+    ) -> Self {
+        let mut levels = binders
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(level, vars)| {
+                let debruijn = DebruijnIndex::from_usize(level);
+                vars.iter()
+                    .enumerate()
+                    .filter_map(|(idx, kind)| {
+                        let BoundVariableKind::Refine(sort, ..) = kind else { return None };
+                        Some((
+                            Expr::var(Var::Bound(debruijn, BoundVar::from_usize(idx))),
+                            sort.clone(),
+                        ))
+                    })
+                    .collect()
+            })
+            .collect_vec();
+        levels.push(
+            scope
+                .into_iter()
+                .map(|(var, sort)| (Expr::var(var), sort))
+                .collect(),
+        );
+        KVarArgsBuilder { levels }
+    }
+
+    fn flat_map<I>(self, mut f: impl FnMut(Expr, Sort) -> I) -> Self
+    where
+        I: IntoIterator<Item = (Expr, Sort)>,
+    {
+        let levels = self
+            .levels
+            .into_iter()
+            .map(|vars| vars.into_iter().flat_map(|(e, s)| f(e, s)).collect_vec())
+            .collect();
+        KVarArgsBuilder { levels }
+    }
+
+    pub fn filter_by_sort(self, mut f: impl FnMut(&Sort) -> bool) -> Self {
+        self.flat_map(|expr, sort| f(&sort).then_some((expr, sort)))
+    }
+
+    /// Returns the kvar's arguments: the number of self arguments, the argument expressions
+    /// and their sorts. The self arguments are the variables of the `self_levels` innermost
+    /// binders.
+    pub fn into_args(self, self_levels: usize) -> (usize, Vec<Expr>, Vec<Sort>) {
+        // exclude the last level which has the params
+        let [binders @ .., _] = &self.levels[..] else { unreachable!() };
+        let self_args = binders.iter().take(self_levels).map(Vec::len).sum();
+        let (exprs, sorts) = self.levels.into_iter().flatten().unzip();
+        (self_args, exprs, sorts)
+    }
+
+    /// Flattens tuple-sorted variables into their fields.
+    pub fn flatten_fields(self) -> Self {
+        self.flat_map(|expr, sort| {
+            let mut out = vec![];
+            sort.walk(|sort, proj| {
+                out.push((Expr::field_projs(&expr, proj), sort.clone()));
+            });
+            out
+        })
+    }
+}
+
 /// In theory a kvar is just an unknown predicate that can use some variables in scope. In practice,
 /// fixpoint distinguishes a list of leading arguments, the kvar's *self arguments*, from the rest,
 /// which we call the *scope*. Fixpoint only instantiates qualifiers whose first parameter is a self

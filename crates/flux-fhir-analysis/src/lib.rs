@@ -699,19 +699,21 @@ fn fn_sig(genv: GlobalEnv, def_id: MaybeExternId) -> QueryResult<rty::EarlyBinde
                 .into_conv_ctxt()
                 .conv_fn_sig(def_id, fhir_fn_sig)?;
             let fn_sig = struct_compat::fn_sig(genv, fhir_fn_sig.decl, &fn_sig, def_id)?;
-            let mut fn_sig =
-                if config::suggestions() { fn_sig.hoist_input_binders() } else { fn_sig };
             // We aren't sure how to handle suggestions for Traits themselves
             // and ForeignItems.
             //
             // Things get a bit messy with making ImplItem suggestions match the
             // subtype for their parent trait, but for now we *will* offer them
             // as suggestions; the user can resolve issues.
-            if !genv.no_suggestions(def_id.local_id())
+            let fn_sig = if !genv.no_suggestions(def_id.local_id())
                 && !matches!(fhir_node, fhir::Node::TraitItem(..) | fhir::Node::ForeignItem(..))
             {
-                fn_sig = fn_sig.add_weak_kvars(genv, def_id.resolved_id())?;
-            }
+                fn_sig
+                    .hoist_input_binders()
+                    .add_weak_kvars(genv, def_id.resolved_id())?
+            } else {
+                fn_sig
+            };
 
             if config::dump_rty() {
                 let generics = genv.generics_of(def_id)?;
