@@ -19,6 +19,7 @@ use rustc_hir::{
     def::DefKind,
     def_id::{CrateNum, DefId, LocalDefId},
 };
+use rustc_index::IndexVec;
 use rustc_middle::{
     query::IntoQueryKey,
     ty::{TyCtxt, Variance},
@@ -54,7 +55,6 @@ pub struct WeakKvarInfo {
     /// arguments.
     pub sorts: Vec<rty::Sort>,
 }
-pub type WeakKvarMap = UnordMap<u32, WeakKvarInfo>;
 
 struct GlobalEnvInner<'genv, 'tcx> {
     tcx: TyCtxt<'tcx>,
@@ -63,7 +63,7 @@ struct GlobalEnvInner<'genv, 'tcx> {
     cstore: Box<CrateStoreDyn<'tcx>>,
     queries: Queries<'genv, 'tcx>,
     tempdir: TempDir,
-    weak_kvars: RefCell<UnordMap<DefId, Rc<WeakKvarMap>>>,
+    weak_kvars: RefCell<UnordMap<DefId, Rc<IndexVec<rty::KVid, WeakKvarInfo>>>>,
 }
 
 impl<'tcx> GlobalEnv<'_, 'tcx> {
@@ -609,14 +609,14 @@ impl<'genv, 'tcx> GlobalEnv<'genv, 'tcx> {
         self.inner.queries.fn_sig(self, def_id.into_query_key())
     }
 
-    pub fn feed_weak_kvars(self, def_id: DefId, wk: WeakKvarMap) {
+    pub fn feed_weak_kvars(self, def_id: DefId, wk: IndexVec<rty::KVid, WeakKvarInfo>) {
         self.inner
             .weak_kvars
             .borrow_mut()
             .insert(def_id, Rc::new(wk));
     }
 
-    pub fn weak_kvars_for(self, def_id: DefId) -> Option<Rc<WeakKvarMap>> {
+    pub fn weak_kvars_for(self, def_id: DefId) -> Option<Rc<IndexVec<rty::KVid, WeakKvarInfo>>> {
         self.inner.weak_kvars.borrow().get(&def_id).cloned()
     }
 
