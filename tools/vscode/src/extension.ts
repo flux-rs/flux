@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
 import {
+  registerDisplayViewCommand,
+  registerHideViewCommand,
   registerKillProcessCommand,
   registerShowDiagnosticCommand,
   registerToggleCommand,
@@ -47,6 +49,8 @@ export function activate(context: vscode.ExtensionContext) {
   // Register commands
   context.subscriptions.push(
     registerToggleCommand(context, fluxViewProvider, infoProvider),
+    registerDisplayViewCommand(context, fluxViewProvider, infoProvider),
+    registerHideViewCommand(fluxViewProvider),
     registerKillProcessCommand(statusBarItem),
     registerShowDiagnosticCommand(diagnosticDetailsMap)
   );

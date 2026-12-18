@@ -2,7 +2,7 @@
   "name": "flux-checker",
   "displayName": "Flux Refinement Type Checker",
   "description": "VSCode Extension for the Flux Refinement Type Checker for Rust",
-  "version": "0.0.9",
+  "version": "0.0.11",
   "publisher": "RanjitJhala",
   "repository": {
     "type": "git",
@@ -34,12 +34,22 @@
         "title": "Toggle Flux View"
       },
       {
+        "command": "Flux.display",
+        "title": "Display Flux View"
+      },
+      {
+        "command": "Flux.hide",
+        "title": "Hide Flux View"
+      },
+      {
         "command": "Flux.showDiagnostic",
         "title": "Show Full Flux Diagnostic"
       }
     ],
     "activationEvents": [
       "onCommand:Flux.toggle",
+      "onCommand:Flux.display",
+      "onCommand:Flux.hide",
       "onStartupFinished"
     ],
     "languages": [
