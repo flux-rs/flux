@@ -511,6 +511,7 @@ impl Expr {
             BinOp::Add(_) => int_op(BigInt::checked_add),
             BinOp::Sub(_) => int_op(BigInt::checked_sub),
             BinOp::Mul(_) => int_op(BigInt::checked_mul),
+            // Note that these two mirror SMT semantics, not Rust!
             BinOp::Div(_) => int_op(BigInt::checked_div_euclid),
             BinOp::Mod(_) => int_op(BigInt::checked_rem_euclid),
             _ => None,
