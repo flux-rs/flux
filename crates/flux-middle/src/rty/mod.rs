@@ -1121,6 +1121,10 @@ impl Sort {
         matches!(self, Self::Bool)
     }
 
+    pub fn is_total(&self) -> bool {
+        matches!(self, Sort::Int | Sort::Real | Sort::Char | Sort::BitVec(_))
+    }
+
     pub fn cast_kind(self: &Sort, to: &Sort) -> CastKind {
         if self == to
             || (matches!(self, Sort::Char | Sort::Int) && matches!(to, Sort::Char | Sort::Int))

@@ -22,6 +22,6 @@ fn assert_opaque_prop(_n: usize) {}
 #[flux::spec(fn() ensures opaque_prop(100))]
 pub fn test_ok() {
     //~^ ERROR unbounded quantifiers
-    assume_opaque_prop(100, 101);
+    assume_opaque_prop(100, 102);
     assert_opaque_prop(100);
 }

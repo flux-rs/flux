@@ -134,6 +134,26 @@ impl BigInt {
             Some(Self { sign: self.sign, val })
         }
     }
+
+    pub fn checked_div_euclid(&self, other: &Self) -> Option<Self> {
+        let q = self.checked_div(other)?;
+        if !self.checked_rem(other)?.is_negative() {
+            Some(q)
+        } else if other.is_negative() {
+            q.checked_add(&Self::ONE)
+        } else {
+            q.checked_sub(&Self::ONE)
+        }
+    }
+
+    pub fn checked_rem_euclid(&self, other: &Self) -> Option<Self> {
+        let r = self.checked_rem(other)?;
+        if r.is_negative() {
+            r.checked_add(&Self { sign: Sign::NonNegative, val: other.val })
+        } else {
+            Some(r)
+        }
+    }
 }
 
 impl From<usize> for BigInt {
