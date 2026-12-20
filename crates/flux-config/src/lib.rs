@@ -6,6 +6,9 @@ pub mod flags;
 /// Per-invocation marker used to report a verifier panic to cargo-flux.
 pub const FLUX_CRASH_MARKER: &str = "FLUX_CRASH_MARKER";
 
+pub const CRASH_WORKAROUND: &str =
+    r#"#[cfg_attr(flux, flux::trusted(reason = "work around a Flux crash"))]"#;
+
 #[derive(serde::Serialize, Deserialize)]
 pub struct CrashLocation {
     pub function: String,

@@ -74,28 +74,30 @@ fn run(cargo_flux_cmd: CargoFluxCommand) -> anyhow::Result<i32> {
     cargo_flux_cmd.forward_args(&mut cargo_command, config_file.path());
 
     let status = cargo_command.status()?;
-    if crash_marker.is_file() {
+    // A successful cargo fix retry leaves the first attempt's marker behind.
+    if crash_marker.is_file() && status.success() {
+        eprintln!(
+            "cargo-flux: Flux crashed before retrying. Review any added trust annotations, which skip verification."
+        );
+    } else if crash_marker.is_file() {
         eprintln!("cargo-flux: Flux crashed during verification");
         if let Ok(file) = std::fs::File::open(crash_marker)
             && let Ok(site) = serde_json::from_reader::<_, flux_config::CrashLocation>(file)
         {
+            let context = if site.trust_hint.is_some() {
+                "while checking"
+            } else {
+                "possible crash location in"
+            };
             eprintln!(
-                "  while checking `{}` at {}:{}:{}",
+                "  {context} `{}` at {}:{}:{}",
                 site.function, site.file, site.line, site.column
             );
-            if let Some(hint) = site.trust_hint {
-                let action = match hint {
-                    flux_config::TrustHint::Add => {
-                        "insert this attribute immediately before the function"
-                    }
-                    flux_config::TrustHint::Replace => "replace the existing trust annotation with",
-                };
+            // Existing annotations need manual review to avoid conflicting attributes.
+            if matches!(site.trust_hint, Some(flux_config::TrustHint::Replace)) {
                 eprintln!(
-                    "  help: to skip verification of `{}` at {}:{}:{}, {action}:",
-                    site.function, site.file, site.line, site.column,
-                );
-                eprintln!(
-                    r#"    #[cfg_attr(flux, flux::trusted(reason = "work around a Flux crash"))]"#
+                    "  help: to skip verification, replace the existing trust annotation with {}",
+                    flux_config::CRASH_WORKAROUND
                 );
             }
         }

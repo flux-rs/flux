@@ -6,7 +6,7 @@ use std::{
 };
 
 use flux_config as config;
-use rustc_errors::{ExplicitBug, MultiSpan};
+use rustc_errors::{Applicability, ExplicitBug, MultiSpan};
 use rustc_hir::{def::DefKind, def_id::LocalDefId};
 use rustc_middle::ty::{TyCtxt, tls};
 use rustc_span::{ErrorGuaranteed, Span};
@@ -81,15 +81,39 @@ fn locate_crash(
             if span.from_expansion() || !matches!(source.name, rustc_span::FileName::Real(_)) {
                 return None;
             }
+            // Only suggest skipping the body that was actively being checked.
+            let trust_hint = hint.take().filter(|_| stack.last() == Some(&id));
+            if matches!(trust_hint, Some(config::TrustHint::Add)) {
+                suggest_trust(tcx, id, span);
+            }
             Some(config::CrashLocation {
                 function: tcx.def_path_str(id),
                 file: sm.filename_for_diagnostics(&source.name).to_string(),
                 line,
                 column,
-                // Only suggest skipping the body that was actively being checked.
-                trust_hint: hint.take().filter(|_| stack.last() == Some(&id)),
+                trust_hint,
             })
         })
+}
+
+// Cargo fix consumes driver diagnostics before cargo-flux reads the marker.
+// Insert at the start of the item so visibility and qualifiers stay intact.
+fn suggest_trust(tcx: TyCtxt, id: LocalDefId, span: Span) {
+    let mut diag = tcx
+        .dcx()
+        .struct_span_err(span, format!("Flux crashed while checking `{}`", tcx.def_path_str(id)));
+    let indent = tcx
+        .sess
+        .source_map()
+        .indentation_before(span)
+        .unwrap_or_default();
+    diag.span_suggestion(
+        span.shrink_to_lo(),
+        "skip verification of this function to work around the crash",
+        format!("{}\n{indent}", config::CRASH_WORKAROUND),
+        Applicability::MachineApplicable,
+    );
+    diag.emit();
 }
 
 pub fn track_span<R>(span: Span, f: impl FnOnce() -> R) -> R {
