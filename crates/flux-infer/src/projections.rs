@@ -7,9 +7,9 @@ use flux_middle::{
     query_bug,
     rty::{
         self, AliasKind, AliasReft, AliasTerm, AliasTy, BaseTy, Binder, Clause, ClauseKind, Const,
-        ConstKind, EarlyBinder, Expr, ExprKind, GenericArg, GenericArgsExt as _, List,
-        ProjectionPredicate, RefineArgs, Region, Sort, SubsetTy, SubsetTyCtor, Ty, TyKind,
-        TyOrBase,
+        ConstKind, EarlyBinder, ExistentialPredicate, Expr, ExprKind, GenericArg,
+        GenericArgsExt as _, List, PolyExistentialPredicate, ProjectionPredicate, RefineArgs,
+        Region, Sort, SubsetTy, SubsetTyCtor, Ty, TyKind, TyOrBase,
         fold::{FallibleTypeFolder, TypeFoldable, TypeSuperFoldable, TypeVisitable},
         refining::Refiner,
         subst::{GenericsSubstDelegate, GenericsSubstFolder},
@@ -734,12 +734,42 @@ impl TVarSubst {
             (BaseTy::Slice(a_ty), BaseTy::Slice(b_ty)) => {
                 self.tys(a_ty, b_ty);
             }
+            (BaseTy::Dynamic(a_preds, a_re), BaseTy::Dynamic(b_preds, b_re)) => {
+                debug_assert_eq!(a_preds.len(), b_preds.len());
+                self.regions(*a_re, *b_re);
+                for (a_pred, b_pred) in iter::zip(a_preds, b_preds) {
+                    self.existential_preds(a_pred, b_pred);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn existential_preds(&mut self, a: &PolyExistentialPredicate, b: &PolyExistentialPredicate) {
+        match (a.skip_binder_ref(), b.skip_binder_ref()) {
+            (ExistentialPredicate::Trait(a), ExistentialPredicate::Trait(b)) => {
+                debug_assert_eq!(a.def_id, b.def_id);
+                for (a_arg, b_arg) in iter::zip(&a.args, &b.args) {
+                    self.generic_args(a_arg, b_arg);
+                }
+            }
+            (ExistentialPredicate::Projection(a), ExistentialPredicate::Projection(b)) => {
+                debug_assert_eq!(a.def_id, b.def_id);
+                for (a_arg, b_arg) in iter::zip(&a.args, &b.args) {
+                    self.generic_args(a_arg, b_arg);
+                }
+                self.subset_tys(&a.term, &b.term);
+            }
             _ => {}
         }
     }
 
     fn regions(&mut self, a: Region, b: Region) {
-        if let Region::ReEarlyParam(ebr) = a {
+        // Regions in the obligation can be partially erased, so two occurrences of the same parameter
+        // may not match syntactically. Keep the first one.
+        if let Region::ReEarlyParam(ebr) = a
+            && self.args[ebr.index as usize].is_none()
+        {
             self.insert_generic_arg(ebr.index, GenericArg::Lifetime(b));
         }
     }
