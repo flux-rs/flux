@@ -1709,7 +1709,13 @@ impl<'ck, 'genv, 'tcx, M: Mode> Checker<'ck, 'genv, 'tcx, M> {
             src.clone()
         };
 
-        if let ty::TyKind::Ref(_, deref_ty, _) = dst.kind()
+        // `&T -> &dyn Trait` or `Box<T> -> Box<dyn Trait>`
+        let dst_deref_ty = match dst.kind() {
+            ty::TyKind::Ref(_, deref_ty, _) => Some(deref_ty),
+            ty::TyKind::Adt(adt_def, args) if adt_def.is_box() => Some(args.box_args().0),
+            _ => None,
+        };
+        if let Some(deref_ty) = dst_deref_ty
             && let ty::TyKind::Dynamic(..) = deref_ty.kind()
         {
             return Ok(self.refine_default(dst)?);
