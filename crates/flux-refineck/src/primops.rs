@@ -63,7 +63,36 @@ pub(crate) fn match_bin_op(
         OverflowMode::None => &OVERFLOW_NONE_BIN_OPS,
         OverflowMode::StrictUnder => &OVERFLOW_STRICT_UNDER_BIN_OPS,
     };
-    table.match_inputs(&op, [(bty1.clone(), idx1.clone()), (bty2.clone(), idx2.clone())])
+    let match_rule =
+        |op| table.match_inputs(&op, [(bty1.clone(), idx1.clone()), (bty2.clone(), idx2.clone())]);
+    match op {
+        mir::BinOp::AddWithOverflow => {
+            with_overflow(match_rule(mir::BinOp::Add), bty1, idx1 + idx2)
+        }
+        mir::BinOp::SubWithOverflow => {
+            with_overflow(match_rule(mir::BinOp::Sub), bty1, idx1 - idx2)
+        }
+        mir::BinOp::MulWithOverflow => {
+            with_overflow(match_rule(mir::BinOp::Mul), bty1, idx1 * idx2)
+        }
+        _ => match_rule(op),
+    }
+}
+
+/// Turns the rule for an arithmetic operation into the rule for its `*WithOverflow` version, which
+/// returns a pair `(T, bool)` where the flag tells if the exact result `res` doesn't fit in `T`.
+/// The precondition is kept because we don't check the overflow assert that follows the operation.
+fn with_overflow(rule: MatchedRule, bty: &BaseTy, res: Expr) -> MatchedRule {
+    let valid = match bty {
+        BaseTy::Int(int_ty) => valid_int(res, *int_ty),
+        BaseTy::Uint(uint_ty) => valid_uint(res, *uint_ty),
+        _ => tracked_span_bug!("unexpected type for checked arithmetic operation `{bty:?}`"),
+    };
+    let overflowed = rty::Ty::indexed(BaseTy::Bool, valid.not());
+    MatchedRule {
+        precondition: rule.precondition,
+        output_type: rty::Ty::tuple(vec![rule.output_type, overflowed]),
+    }
 }
 
 pub(crate) fn match_un_op(

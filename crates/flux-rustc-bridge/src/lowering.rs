@@ -621,6 +621,9 @@ impl<'sess, 'tcx> MirLoweringCtxt<'_, 'sess, 'tcx> {
             rustc_mir::BinOp::Eq => Ok(BinOp::Eq),
             rustc_mir::BinOp::Ne => Ok(BinOp::Ne),
             rustc_mir::BinOp::Mul => Ok(BinOp::Mul),
+            rustc_mir::BinOp::AddWithOverflow => Ok(BinOp::AddWithOverflow),
+            rustc_mir::BinOp::SubWithOverflow => Ok(BinOp::SubWithOverflow),
+            rustc_mir::BinOp::MulWithOverflow => Ok(BinOp::MulWithOverflow),
             rustc_mir::BinOp::Div => Ok(BinOp::Div),
             rustc_mir::BinOp::Rem => Ok(BinOp::Rem),
             rustc_mir::BinOp::BitAnd => Ok(BinOp::BitAnd),
@@ -633,9 +636,6 @@ impl<'sess, 'tcx> MirLoweringCtxt<'_, 'sess, 'tcx> {
             | rustc_mir::BinOp::MulUnchecked
             | rustc_mir::BinOp::ShlUnchecked
             | rustc_mir::BinOp::ShrUnchecked
-            | rustc_mir::BinOp::AddWithOverflow
-            | rustc_mir::BinOp::SubWithOverflow
-            | rustc_mir::BinOp::MulWithOverflow
             | rustc_mir::BinOp::Cmp
             | rustc_mir::BinOp::Offset => {
                 Err(UnsupportedReason::new(format!("unsupported binary op `{bin_op:?}`")))
