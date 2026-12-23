@@ -49,6 +49,8 @@ fn run() -> io::Result<ExitCode> {
         }
     }
 
+    // Crates like `core` already enable `register_tool`. Let explicit lint flags take precedence.
+    args.insert(1, "-Aduplicate-features".to_string());
     args.push("-Coverflow-checks=off".to_string());
     args.push("-Zcrate-attr=feature(register_tool, custom_inner_attributes)".to_string());
     args.push("-Zcrate-attr=register_tool(flux)".to_string());
