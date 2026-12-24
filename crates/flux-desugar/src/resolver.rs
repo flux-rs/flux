@@ -449,7 +449,7 @@ impl<'genv, 'tcx> CrateResolver<'genv, 'tcx> {
         result
     }
 
-    /// Ordinary path lookup, also used for imports where modules must not become primitives.
+    /// Ordinary path lookup, also used for the prelude import where modules must not become primitives.
     fn resolve_path_with_ribs_inner<S: Segment>(
         &mut self,
         segments: &[S],
@@ -690,9 +690,7 @@ impl<'genv, 'tcx> CrateResolver<'genv, 'tcx> {
                 }
             }
             hir::UseKind::Glob => {
-                let len = prefix.len();
-                prefix.extend_from_slice(path.segments);
-                for mod_child in self.glob_imports(prefix) {
+                for mod_child in self.glob_imports(path, is_prelude) {
                     if let Ok(res) = fhir::Res::try_from(mod_child.res)
                         && let Some(ns @ (TypeNS | ValueNS)) = res.ns()
                     {
@@ -704,7 +702,6 @@ impl<'genv, 'tcx> CrateResolver<'genv, 'tcx> {
                         }
                     }
                 }
-                prefix.truncate(len);
             }
             hir::UseKind::Nested { items } => {
                 let len = prefix.len();
@@ -719,25 +716,29 @@ impl<'genv, 'tcx> CrateResolver<'genv, 'tcx> {
 
     fn glob_imports(
         &mut self,
-        segments: &[hir::PathSegment<'tcx>],
+        path: &hir::UsePath<'tcx>,
+        is_prelude: bool,
     ) -> impl Iterator<Item = &'tcx ModChild> + use<'tcx> {
-        // The path for the prelude import is not resolved anymore after <https://github.com/rust-lang/rust/pull/145322>,
-        // so we resolve all paths here. If this ever causes problems, we could use the resolution in the `UsePath` for
-        // non-prelude glob imports.
         let tcx = self.genv.tcx();
         let curr_mod = self.current_module.to_def_id();
-        self.resolve_path_with_ribs_inner(segments, TypeNS)
-            .ok()
-            .and_then(|partial_res| partial_res.full_res())
-            .and_then(|res| {
-                if let fhir::Res::Def(DefKind::Mod, module_id) = res {
-                    Some(module_id)
-                } else {
-                    None
-                }
-            })
-            .into_iter()
-            .flat_map(move |module_id| visible_module_children(tcx, module_id, curr_mod))
+        let res = if is_prelude {
+            // The path for the prelude import is not resolved anymore after <https://github.com/rust-lang/rust/pull/145322>,
+            // so we resolve it here.
+            self.resolve_path_with_ribs_inner(path.segments, TypeNS)
+                .ok()
+                .and_then(|partial_res| partial_res.full_res())
+        } else {
+            // Use rustc's resolution because the path can mention names we haven't defined yet,
+            // e.g., a module declared after the import.
+            path.res
+                .type_ns
+                .and_then(|res| fhir::Res::try_from(res).ok())
+        };
+        res.and_then(|res| {
+            if let fhir::Res::Def(DefKind::Mod, module_id) = res { Some(module_id) } else { None }
+        })
+        .into_iter()
+        .flat_map(move |module_id| visible_module_children(tcx, module_id, curr_mod))
     }
 
     fn resolve_ident_in_module(
