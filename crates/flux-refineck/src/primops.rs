@@ -252,6 +252,15 @@ fn valid_uint(e: impl Into<Expr>, uint_ty: rty::UintTy) -> rty::Expr {
     E::and(E::ge(e1, 0), E::le(e2, E::uint_max(uint_ty)))
 }
 
+/// What we assume about the result of a bitwise operation. The operation is uninterpreted on `int`,
+/// so we have to say explicitly that the result is non-negative for unsigned types. We don't assume
+/// an upper bound because the same function is used for all types, and `a << b` may fit in a `u32`
+/// but not in a `u8`.
+fn bitwise_rel(op: rty::BinOp, bty: &BaseTy, a: &Expr, b: &Expr) -> Expr {
+    let rel = E::prim_rel(op.clone(), a, b);
+    if bty.is_unsigned() { E::and(rel, E::ge(E::binary_op(op, a, b), 0)) } else { rel }
+}
+
 /// `a + b`
 fn mk_add_rules(overflow_mode: OverflowMode) -> RuleMatcher<2> {
     match overflow_mode {
@@ -438,7 +447,7 @@ fn mk_rem_rules() -> RuleMatcher<2> {
 /// `a & b`
 fn mk_bit_and_rules() -> RuleMatcher<2> {
     primop_rules! {
-        fn(a: T, b: T) -> { T[E::binary_op(BitAnd(Sort::Int), a, b)] | E::prim_rel(BitAnd(Sort::Int), a, b) }
+        fn(a: T, b: T) -> { T[E::binary_op(BitAnd(Sort::Int), a, b)] | bitwise_rel(BitAnd(Sort::Int), T, a, b) }
         if T.is_integral()
 
         fn(a: bool, b: bool) -> bool[E::and(a, b)]
@@ -448,7 +457,7 @@ fn mk_bit_and_rules() -> RuleMatcher<2> {
 /// `a | b`
 fn mk_bit_or_rules() -> RuleMatcher<2> {
     primop_rules! {
-        fn(a: T, b: T) -> { T[E::binary_op(BitOr(Sort::Int), a, b)] | E::prim_rel(BitOr(Sort::Int), a, b) }
+        fn(a: T, b: T) -> { T[E::binary_op(BitOr(Sort::Int), a, b)] | bitwise_rel(BitOr(Sort::Int), T, a, b) }
         if T.is_integral()
 
         fn(a: bool, b: bool) -> bool[E::or(a, b)]
@@ -458,7 +467,7 @@ fn mk_bit_or_rules() -> RuleMatcher<2> {
 /// `a ^ b`
 fn mk_bit_xor_rules() -> RuleMatcher<2> {
     primop_rules! {
-        fn(a: T, b: T) -> { T[E::binary_op(BitXor(Sort::Int), a, b)] | E::prim_rel(BitXor(Sort::Int), a, b) }
+        fn(a: T, b: T) -> { T[E::binary_op(BitXor(Sort::Int), a, b)] | bitwise_rel(BitXor(Sort::Int), T, a, b) }
         if T.is_integral()
     }
 }
@@ -560,7 +569,7 @@ fn mk_gt_rules() -> RuleMatcher<2> {
 /// `a << b`
 fn mk_shl_rules() -> RuleMatcher<2> {
     primop_rules! {
-        fn(a: T, b: S) -> { T[E::binary_op(BitShl(Sort::Int), a, b)] | E::prim_rel(BitShl(Sort::Int), a, b) }
+        fn(a: T, b: S) -> { T[E::binary_op(BitShl(Sort::Int), a, b)] | bitwise_rel(BitShl(Sort::Int), T, a, b) }
         if T.is_integral() && S.is_integral()
     }
 }
@@ -568,7 +577,7 @@ fn mk_shl_rules() -> RuleMatcher<2> {
 /// `a >> b`
 fn mk_shr_rules() -> RuleMatcher<2> {
     primop_rules! {
-        fn(a: T, b: S) -> { T[E::binary_op(BitShr(Sort::Int), a, b)] | E::prim_rel(BitShr(Sort::Int), a, b) }
+        fn(a: T, b: S) -> { T[E::binary_op(BitShr(Sort::Int), a, b)] | bitwise_rel(BitShr(Sort::Int), T, a, b) }
         if T.is_integral() && S.is_integral()
     }
 }
