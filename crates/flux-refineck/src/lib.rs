@@ -189,7 +189,14 @@ pub fn check_fn(
             .instantiate_identity();
         let poly_sig = rty::auto_strong(genv, def_id, poly_sig);
 
-        check_body(genv, cache, def_id, &poly_sig)
+        let hint = if genv.fhir_attr_map(def_id).trusted().is_some() {
+            config::TrustHint::Replace
+        } else {
+            config::TrustHint::Add
+        };
+        flux_common::bug::trace_check(genv.tcx(), def_id, hint, || {
+            check_body(genv, cache, def_id, &poly_sig)
+        })
     })?;
 
     dbg::check_fn_span!(genv.tcx(), def_id).in_scope(|| Ok(()))

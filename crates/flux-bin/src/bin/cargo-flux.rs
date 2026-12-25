@@ -57,6 +57,8 @@ fn run(cargo_flux_cmd: CargoFluxCommand) -> anyhow::Result<i32> {
     let flux_driver_path = get_flux_driver_path(&sysroot)?;
     let config_file = write_cargo_config(metadata, &sysroot, &cargo_flux_cmd)?;
 
+    let crash_dir = tempfile::tempdir()?;
+    let crash_marker = crash_dir.path().join("crashed");
     let mut cargo_command = Command::new("cargo");
 
     // We set `RUSTC` as an environment variable and not in in the [build]
@@ -64,13 +66,43 @@ fn run(cargo_flux_cmd: CargoFluxCommand) -> anyhow::Result<i32> {
     // variable is already set. We also unset `RUSTC_WRAPPER` to avoid
     // conflicts, e.g., see https://github.com/flux-rs/flux/issues/1155
     cargo_command
+        .env(flux_config::FLUX_CRASH_MARKER, &crash_marker)
         .env("RUSTC", flux_driver_path)
         .env("RUSTC_WRAPPER", "")
         .arg(format!("+{toolchain}"));
 
     cargo_flux_cmd.forward_args(&mut cargo_command, config_file.path());
 
-    Ok(cargo_command.status()?.code().unwrap_or(EXIT_ERR))
+    let status = cargo_command.status()?;
+    // A successful cargo fix retry leaves the first attempt's marker behind.
+    if crash_marker.is_file() && status.success() {
+        eprintln!(
+            "cargo-flux: Flux crashed before retrying. Review any added trust annotations, which skip verification."
+        );
+    } else if crash_marker.is_file() {
+        eprintln!("cargo-flux: Flux crashed during verification");
+        if let Ok(file) = std::fs::File::open(crash_marker)
+            && let Ok(site) = serde_json::from_reader::<_, flux_config::CrashLocation>(file)
+        {
+            let context = if site.trust_hint.is_some() {
+                "while checking"
+            } else {
+                "possible crash location in"
+            };
+            eprintln!(
+                "  {context} `{}` at {}:{}:{}",
+                site.function, site.file, site.line, site.column
+            );
+            // Existing annotations need manual review to avoid conflicting attributes.
+            if matches!(site.trust_hint, Some(flux_config::TrustHint::Replace)) {
+                eprintln!(
+                    "  help: to skip verification, replace the existing trust annotation with {}",
+                    flux_config::CRASH_WORKAROUND
+                );
+            }
+        }
+    }
+    Ok(status.code().unwrap_or(EXIT_ERR))
 }
 
 fn write_cargo_config(
