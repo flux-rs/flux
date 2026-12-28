@@ -134,7 +134,7 @@ impl BodyKind {
 #[derive(Debug)]
 pub struct BasicBlockData<'tcx> {
     pub statements: Vec<Statement<'tcx>>,
-    pub terminator: Option<Terminator<'tcx>>,
+    pub terminator: Terminator<'tcx>,
     pub is_cleanup: bool,
 }
 
@@ -533,9 +533,7 @@ fn mk_fake_predecessors(
     let mut res: IndexVec<BasicBlock, usize> = basic_blocks.iter().map(|_| 0).collect();
 
     for bb in basic_blocks {
-        if let Some(terminator) = &bb.terminator
-            && let TerminatorKind::FalseEdge { imaginary_target, .. } = terminator.kind
-        {
+        if let TerminatorKind::FalseEdge { imaginary_target, .. } = bb.terminator.kind {
             res[imaginary_target] += 1;
         }
     }
@@ -553,9 +551,7 @@ impl fmt::Debug for Body<'_> {
                     .filter(|stmt| !matches!(stmt.kind, StatementKind::Nop))
                     .format_with("", |stmt, f| f(&format_args!("\n    {stmt:?};")))
             )?;
-            if let Some(terminator) = &data.terminator {
-                writeln!(f, "    {terminator:?}")?;
-            }
+            writeln!(f, "    {:?}", data.terminator)?;
             writeln!(f, "}}\n")?;
         }
         Ok(())
