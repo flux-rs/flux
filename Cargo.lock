@@ -1200,7 +1200,6 @@ name = "liquid-fixpoint"
 version = "0.1.0"
 dependencies = [
  "derive-where",
- "indexmap",
  "itertools",
  "process_control",
  "serde",

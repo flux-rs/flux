@@ -7,7 +7,6 @@ version = "0.1.0"
 
 [dependencies]
 derive-where = "1.2.7"
-indexmap.workspace = true
 itertools = "0.15.0"
 process_control = "5.2.0"
 serde = { version = "1.0", features = ["derive"] }
