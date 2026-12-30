@@ -3,6 +3,27 @@ pub use toml::Value;
 use tracing::Level;
 pub mod flags;
 
+/// Per-invocation marker used to report a verifier panic to cargo-flux.
+pub const FLUX_CRASH_MARKER: &str = "FLUX_CRASH_MARKER";
+
+pub const CRASH_WORKAROUND: &str =
+    r#"#[cfg_attr(flux, flux::trusted(reason = "work around a Flux crash"))]"#;
+
+#[derive(serde::Serialize, Deserialize)]
+pub struct CrashLocation {
+    pub function: String,
+    pub file: String,
+    pub line: usize,
+    pub column: usize,
+    pub trust_hint: Option<TrustHint>,
+}
+
+#[derive(serde::Serialize, Deserialize)]
+pub enum TrustHint {
+    Add,
+    Replace,
+}
+
 use std::{
     fmt,
     io::Read,

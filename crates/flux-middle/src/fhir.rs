@@ -93,7 +93,7 @@ impl AttrMap<'_> {
             .find_map(|attr| if let Attr::Ignore(ignored) = *attr { Some(ignored) } else { None })
     }
 
-    pub(crate) fn trusted(&self) -> Option<Trusted> {
+    pub fn trusted(&self) -> Option<Trusted> {
         self.attrs
             .iter()
             .find_map(|attr| if let Attr::Trusted(trusted) = *attr { Some(trusted) } else { None })
