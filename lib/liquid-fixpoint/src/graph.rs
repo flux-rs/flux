@@ -1,6 +1,9 @@
 use std::hash::Hash;
 
+use itertools::Itertools;
 use rustc_data_structures::fx::{FxIndexMap, FxIndexSet};
+
+use crate::{DataDecl, Sort, SortCtor, Types};
 
 fn dfs_finish_order<'a, T: Hash + Eq + Clone>(
     node: &'a T,
@@ -89,7 +92,7 @@ fn find_sccs<T: Hash + Eq + Clone>(graph: &FxIndexMap<T, Vec<T>>) -> Vec<Vec<T>>
     sccs
 }
 
-pub fn topological_sort_sccs<T: Hash + Eq + Clone>(graph: &FxIndexMap<T, Vec<T>>) -> Vec<Vec<T>> {
+fn topological_sort_sccs<T: Hash + Eq + Clone>(graph: &FxIndexMap<T, Vec<T>>) -> Vec<Vec<T>> {
     let sccs = find_sccs::<T>(graph);
 
     // Map each node to its SCC index
@@ -145,4 +148,42 @@ pub fn topological_sort_sccs<T: Hash + Eq + Clone>(graph: &FxIndexMap<T, Vec<T>>
 
     result.reverse(); // topological order
     result.into_iter().map(|i| sccs[i].clone()).collect()
+}
+
+pub(crate) fn topo_sort_data_declarations<T: Types>(
+    datatype_decls: Vec<DataDecl<T>>,
+) -> Vec<DataDecl<T>> {
+    let mut datatype_dependencies: FxIndexMap<T::Sort, Vec<T::Sort>> = FxIndexMap::default();
+    for datatype_decl in &datatype_decls {
+        datatype_dependencies.insert(datatype_decl.name.clone(), vec![]);
+    }
+    let mut data_decls_by_name = FxIndexMap::default();
+    for datatype_decl in datatype_decls {
+        for data_constructor in &datatype_decl.ctors {
+            for accessor in &data_constructor.fields {
+                if let Sort::App(ctor, _) = &accessor.sort
+                    && let SortCtor::Data(data_ctor) = &ctor
+                    // We skip undeclared opaque sorts, which are currently
+                    // encoded as Int.
+                    && datatype_dependencies.contains_key(data_ctor)
+                {
+                    datatype_dependencies
+                        .get_mut(&datatype_decl.name)
+                        .unwrap()
+                        .push(data_ctor.clone());
+                }
+            }
+        }
+        data_decls_by_name.insert(datatype_decl.name.clone(), datatype_decl);
+    }
+    topological_sort_sccs(&datatype_dependencies)
+        .into_iter()
+        .flatten()
+        .rev()
+        .map(|datatype_decl_name| {
+            data_decls_by_name
+                .shift_remove(&datatype_decl_name)
+                .unwrap()
+        })
+        .collect_vec()
 }

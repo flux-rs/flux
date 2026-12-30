@@ -176,14 +176,6 @@ pub mod fixpoint {
     #[derive(Hash, Clone, Debug, PartialEq, Eq)]
     pub struct SymStr(pub Symbol);
 
-    #[cfg(feature = "rust-fixpoint")]
-    impl FixpointFmt for SymStr {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "{}", self.0)
-        }
-    }
-
-    #[cfg(not(feature = "rust-fixpoint"))]
     impl FixpointFmt for SymStr {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             write!(f, "\"{}\"", self.0)
@@ -694,10 +686,6 @@ where
                 .cloned()
                 .collect_vec()
         });
-        // The rust fixpoint implementation does not yet support polymorphic functions.
-        // For now we avoid including these by default so that cases where they are not needed can work.
-        // Should be removed when support is added.
-        #[cfg(not(feature = "rust-fixpoint"))]
         let constants = if matches!(self.ecx.backend, Backend::Fixpoint) {
             constants
                 .into_iter()
