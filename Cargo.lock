@@ -697,7 +697,6 @@ dependencies = [
  "flux-macros",
  "flux-middle",
  "flux-rustc-bridge",
- "indexmap",
  "itertools",
  "liquid-fixpoint",
  "pad-adapter",
