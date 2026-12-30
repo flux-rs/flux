@@ -175,7 +175,7 @@ impl<T: Types> FlatConstraint<T> {
     ///    outputs and letting consumers choose which wkvars to solve in each
     ///    constr.
     ///
-    /// ```
+    /// ```text
     /// (p || q) => c
     /// ==
     /// (p => c) && (q => c)

@@ -13,7 +13,6 @@ flux-middle.workspace = true
 flux-rustc-bridge.workspace = true
 
 itertools.workspace = true
-indexmap.workspace = true
 liquid-fixpoint.workspace = true
 pad-adapter.workspace = true
 regex.workspace = true
@@ -28,6 +27,3 @@ workspace = true
 
 [package.metadata.rust-analyzer]
 rustc_private = true
-
-[features]
-rust-fixpoint = ["liquid-fixpoint/rust-fixpoint"]

@@ -13,7 +13,7 @@ use crate::{
 /// Builds the sysroot for the host into `<out-dir>/sysroot`, with the solvers bundled, and packs it
 /// into `<out-dir>/flux-<host>.tar.gz`. The archive contains a top-level `sysroot` directory, so
 /// extracting it in the Flux home gives the default sysroot.
-pub(crate) fn dist(args: &Dist, rust_fixpoint: bool) -> anyhow::Result<()> {
+pub(crate) fn dist(args: &Dist) -> anyhow::Result<()> {
     let out_dir = args
         .out_dir
         .clone()
@@ -24,7 +24,6 @@ pub(crate) fn dist(args: &Dist, rust_fixpoint: bool) -> anyhow::Result<()> {
     remove_path(&archive)?;
     let config = SysrootConfig {
         profile: Profile::Release,
-        rust_fixpoint,
         dst: sysroot.clone(),
         build_libs: BuildLibs { force: false, libs: FluxLib::ALL },
         // A release must not ship without a solver.

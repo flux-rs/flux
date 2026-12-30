@@ -17,13 +17,6 @@ extern crate rustc_serialize;
 extern crate rustc_span;
 
 mod constraint;
-#[cfg(feature = "rust-fixpoint")]
-mod constraint_fragments;
-#[cfg(feature = "rust-fixpoint")]
-mod constraint_solving;
-mod constraint_with_env;
-#[cfg(feature = "rust-fixpoint")]
-mod cstr2smt2;
 mod format;
 mod graph;
 pub mod parser;
@@ -34,18 +27,14 @@ mod suggestion_solver;
 mod z3_subprocess;
 
 use std::{
-    collections::{HashMap, hash_map::DefaultHasher},
+    collections::hash_map::DefaultHasher,
     fmt::{self, Debug},
     hash::{Hash, Hasher},
-    io,
+    io::{self, BufWriter, Write as IOWrite},
     path::Path,
+    process::{Command, Stdio},
     str::FromStr,
     time::Duration,
-};
-#[cfg(not(feature = "rust-fixpoint"))]
-use std::{
-    io::{BufWriter, Write as IOWrite},
-    process::{Command, Stdio},
 };
 
 pub use constraint::{
@@ -54,18 +43,11 @@ pub use constraint::{
     WKVar,
 };
 use derive_where::derive_where;
+use process_control::{ChildExt, Control};
 #[cfg(feature = "nightly")]
 use rustc_macros::{Decodable, Encodable};
 use serde::{Deserialize, Serialize, de};
 
-/// Type alias for qualifier assignments used in constraint solving
-pub type Assignments<'a, T> = HashMap<<T as Types>::KVar, Vec<(&'a Qualifier<T>, Vec<usize>)>>;
-
-#[cfg(not(feature = "rust-fixpoint"))]
-use process_control::{ChildExt, Control};
-
-#[cfg(feature = "rust-fixpoint")]
-use crate::constraint_with_env::ConstraintWithEnv;
 pub use crate::suggestion_solver::{SuggestionSolver, SuggestionSolverError};
 
 pub trait Types {
@@ -301,26 +283,6 @@ impl<Tag> FixpointStatus<Tag> {
     pub fn is_safe(&self) -> bool {
         matches!(self, FixpointStatus::Safe(_))
     }
-
-    pub fn merge(self, other: FixpointStatus<Tag>) -> Self {
-        use FixpointStatus as FR;
-        match (self, other) {
-            (FR::Safe(stats1), FR::Safe(stats2)) => FR::Safe(stats1.merge(&stats2)),
-            (FR::Safe(stats1), FR::Unsafe(stats2, errors)) => {
-                FR::Unsafe(stats1.merge(&stats2), errors)
-            }
-            (FR::Unsafe(stats1, mut errors1), FR::Unsafe(stats2, errors2)) => {
-                errors1.extend(errors2);
-                FR::Unsafe(stats1.merge(&stats2), errors1)
-            }
-            (FR::Unsafe(stats1, errors), FR::Safe(stats2)) => {
-                FR::Unsafe(stats1.merge(&stats2), errors)
-            }
-            (FR::Crash(info1), FR::Crash(info2)) => FR::Crash(info1.merge(info2)),
-            (FR::Crash(info), _) => FR::Crash(info),
-            (_, FR::Crash(info)) => FR::Crash(info),
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -338,27 +300,8 @@ pub struct Stats {
     pub num_vald: i32,
 }
 
-impl Stats {
-    pub fn merge(&self, other: &Stats) -> Self {
-        Stats {
-            num_cstr: self.num_cstr + other.num_cstr,
-            num_iter: self.num_iter + other.num_iter,
-            num_chck: self.num_chck + other.num_chck,
-            num_vald: self.num_vald + other.num_vald,
-        }
-    }
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CrashInfo(Vec<serde_json::Value>);
-
-impl CrashInfo {
-    pub fn merge(self, other: CrashInfo) -> Self {
-        let mut v = self.0;
-        v.extend(other.0);
-        CrashInfo(v)
-    }
-}
 
 #[derive_where(Debug, Clone, Hash)]
 pub struct KVarDecl<T: Types> {
@@ -377,35 +320,10 @@ impl<T: Types> Task<T> {
         hasher.finish()
     }
 
-    /// Runs the task. The timeout and executables are ignored by the rust implementation, which
-    /// uses z3 as a library.
-    #[cfg(feature = "rust-fixpoint")]
-    pub fn run(
-        &self,
-        _timeout: Option<Duration>,
-        _fixpoint: Option<&Path>,
-        _solver: Option<&Path>,
-    ) -> Result<VerificationResult<T::Tag>, FixpointError> {
-        let mut cstr_with_env = ConstraintWithEnv::new(
-            self.data_decls.clone(),
-            self.kvars.clone(),
-            self.qualifiers.clone(),
-            self.constants.clone(),
-            self.constraint.clone(),
-        );
-        Ok(VerificationResult {
-            status: cstr_with_env.is_satisfiable(),
-            solution: vec![],
-            non_cuts_solution: vec![],
-            lean_status: LeanStatus::default(),
-        })
-    }
-
     /// Runs the task by calling the `fixpoint` executable, which runs the `solver` executable for
     /// [`Task::solver`]. Either is looked up in `PATH` if not given. If `timeout` is given and
     /// fixpoint doesn't finish in time, the process is killed and [`FixpointError::Timeout`] is
     /// returned.
-    #[cfg(not(feature = "rust-fixpoint"))]
     pub fn run(
         &self,
         timeout: Option<Duration>,

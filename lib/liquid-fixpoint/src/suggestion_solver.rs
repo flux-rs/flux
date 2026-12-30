@@ -51,8 +51,7 @@ impl<T: Types> SuggestionSolver<T> {
         datatype_decls: Vec<DataDecl<T>>,
         z3: Option<&Path>,
     ) -> Result<Self, SuggestionSolverError> {
-        let datatype_decls =
-            crate::constraint_with_env::topo_sort_data_declarations(datatype_decls);
+        let datatype_decls = crate::graph::topo_sort_data_declarations(datatype_decls);
         let (env, declarations) = ConstraintGlobalEnv::new(&datatype_decls, global_consts, funs);
         let mut session = Z3Subprocess::new(z3)?;
         session.reset(&declarations)?;

@@ -32,8 +32,6 @@ xflags::xflags! {
     cmd xtask {
         /// If true, run all cargo commands with `--offline`
         optional --offline
-        /// If true, run cargo build commands with --features rust-fixpiont
-        optional --rust-fixpoint
         /// Run regression tests
         cmd test {
             /// Only run tests containing `filter` as a substring.
@@ -151,15 +149,14 @@ fn main() -> anyhow::Result<()> {
     }
 
     match cmd.subcommand {
-        XtaskCmd::Test(args) => test(args, cmd.rust_fixpoint),
-        XtaskCmd::LeanBench(args) => lean_bench(args, cmd.rust_fixpoint),
-        XtaskCmd::Run(args) => run(args, cmd.rust_fixpoint),
-        XtaskCmd::Install(args) => install(&args, cmd.rust_fixpoint),
+        XtaskCmd::Test(args) => test(args),
+        XtaskCmd::LeanBench(args) => lean_bench(args),
+        XtaskCmd::Run(args) => run(args),
+        XtaskCmd::Install(args) => install(&args),
         XtaskCmd::Doc(args) => doc(args),
         XtaskCmd::BuildSysroot(_) => {
             let config = SysrootConfig {
                 profile: Profile::Dev,
-                rust_fixpoint: cmd.rust_fixpoint,
                 dst: local_sysroot_dir()?,
                 build_libs: BuildLibs { force: true, libs: FluxLib::ALL },
                 bundle_solvers: BundleSolvers::No,
@@ -167,7 +164,7 @@ fn main() -> anyhow::Result<()> {
             install_sysroot(&config)?;
             Ok(())
         }
-        XtaskCmd::Dist(args) => dist::dist(&args, cmd.rust_fixpoint),
+        XtaskCmd::Dist(args) => dist::dist(&args),
         XtaskCmd::Uninstall(_) => uninstall(),
         XtaskCmd::Expand(args) => expand(args),
         XtaskCmd::Blick(args) => blick(&args),
@@ -193,7 +190,7 @@ fn run_tests(
         .run()
 }
 
-fn test(args: Test, rust_fixpoint: bool) -> anyhow::Result<()> {
+fn test(args: Test) -> anyhow::Result<()> {
     let dst = local_sysroot_dir()?;
 
     let suites: &[Suite] = if args.suite.is_empty() { Suite::ALL } else { &args.suite };
@@ -205,7 +202,6 @@ fn test(args: Test, rust_fixpoint: bool) -> anyhow::Result<()> {
         };
         let config = SysrootConfig {
             profile: Profile::Dev,
-            rust_fixpoint,
             dst: dst.clone(),
             build_libs: BuildLibs { force: false, libs },
             bundle_solvers: BundleSolvers::No,
@@ -216,12 +212,11 @@ fn test(args: Test, rust_fixpoint: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn lean_bench(args: LeanBench, rust_fixpoint: bool) -> anyhow::Result<()> {
+fn lean_bench(args: LeanBench) -> anyhow::Result<()> {
     use walkdir::WalkDir;
 
     let config = SysrootConfig {
         profile: Profile::Dev,
-        rust_fixpoint,
         dst: local_sysroot_dir()?,
         build_libs: BuildLibs { force: false, libs: FluxLib::ALL },
         bundle_solvers: BundleSolvers::No,
@@ -344,7 +339,7 @@ fn lean_bench(args: LeanBench, rust_fixpoint: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn run(args: Run, rust_fixpoint: bool) -> anyhow::Result<()> {
+fn run(args: Run) -> anyhow::Result<()> {
     let libs = if args.no_extern_specs { &[FluxLib::FluxRs] } else { FluxLib::ALL };
     run_inner(
         args.input,
@@ -352,7 +347,6 @@ fn run(args: Run, rust_fixpoint: bool) -> anyhow::Result<()> {
         ["-Ztrack-diagnostics=y".to_string()]
             .into_iter()
             .chain(args.opts),
-        rust_fixpoint,
     )?;
     Ok(())
 }
@@ -362,7 +356,6 @@ fn expand(args: Expand) -> Result<(), anyhow::Error> {
         args.input,
         BuildLibs { force: false, libs: &[FluxLib::FluxRs] },
         ["-Zunpretty=expanded".to_string()],
-        false,
     )?;
     Ok(())
 }
@@ -371,11 +364,9 @@ fn run_inner(
     input: PathBuf,
     build_libs: BuildLibs,
     flags: impl IntoIterator<Item = String>,
-    rust_fixpoint: bool,
 ) -> Result<(), anyhow::Error> {
     let config = SysrootConfig {
         profile: Profile::Dev,
-        rust_fixpoint,
         dst: local_sysroot_dir()?,
         build_libs,
         bundle_solvers: BundleSolvers::No,
@@ -393,11 +384,10 @@ fn run_inner(
         .run()
 }
 
-fn install(args: &Install, rust_fixpoint: bool) -> anyhow::Result<()> {
+fn install(args: &Install) -> anyhow::Result<()> {
     let libs = if args.no_extern_specs { &[FluxLib::FluxRs] } else { FluxLib::ALL };
     let config = SysrootConfig {
         profile: args.profile(),
-        rust_fixpoint,
         dst: default_flux_sysroot_dir(),
         build_libs: BuildLibs { force: false, libs },
         bundle_solvers: if args.bundle_solvers {
@@ -432,10 +422,9 @@ fn blick(args: &Blick) -> anyhow::Result<()> {
         .run()
 }
 
-fn build_binary(bin: &str, profile: Profile, rust_fixpoint: bool) -> anyhow::Result<Utf8PathBuf> {
+fn build_binary(bin: &str, profile: Profile) -> anyhow::Result<Utf8PathBuf> {
     Command::new("cargo")
         .args(["build", "--bin", bin, "--profile", profile.as_str()])
-        .args_if(rust_fixpoint, ["--features", "rust-fixpoint"])
         .run_with_cargo_metadata()?
         .into_iter()
         .find(|artifact| artifact.target.name == bin && artifact.target.is_kind(TargetKind::Bin))
@@ -446,8 +435,6 @@ fn build_binary(bin: &str, profile: Profile, rust_fixpoint: bool) -> anyhow::Res
 struct SysrootConfig {
     /// Profile used to build `flux-driver` and libraries
     profile: Profile,
-    /// Whether rust-fixpoint should be enabled to build `flux-driver`
-    rust_fixpoint: bool,
     /// Destination path for sysroot artifacts
     dst: PathBuf,
     build_libs: BuildLibs,
@@ -518,7 +505,7 @@ fn install_sysroot(config: &SysrootConfig) -> anyhow::Result<Utf8PathBuf> {
     create_dir(&bin_dir(&staging))?;
     create_dir(&lib_dir(&staging))?;
 
-    let flux_driver = build_binary("flux-driver", config.profile, config.rust_fixpoint)?;
+    let flux_driver = build_binary("flux-driver", config.profile)?;
     copy_file(&flux_driver, bin_path(&staging, "flux-driver"))?;
 
     // The libraries are built with `cargo-flux` using the staging sysroot, which needs a valid
@@ -530,9 +517,9 @@ fn install_sysroot(config: &SysrootConfig) -> anyhow::Result<Utf8PathBuf> {
     };
     write_sysroot_toml(&manifest, &staging)?;
 
-    let cargo_flux = build_binary("cargo-flux", config.profile, config.rust_fixpoint)?;
+    let cargo_flux = build_binary("cargo-flux", config.profile)?;
     copy_file(&cargo_flux, bin_path(&staging, "cargo-flux"))?;
-    let flux = build_binary("flux", config.profile, config.rust_fixpoint)?;
+    let flux = build_binary("flux", config.profile)?;
     copy_file(&flux, bin_path(&staging, "flux"))?;
 
     if config.build_libs.force {
@@ -743,11 +730,6 @@ fn display_command(cmd: &Command) {
 trait CommandExt {
     fn run(&mut self) -> anyhow::Result<()>;
     fn run_with_cargo_metadata(&mut self) -> anyhow::Result<Vec<Artifact>>;
-    /// Add `args` if `cond` is true.
-    fn args_if<I, S>(&mut self, cond: bool, args: I) -> &mut Self
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>;
     /// If `opt` is `Some`, add the arguments computed by `f` from its value.
     fn args_if_some<T, I, S>(&mut self, opt: Option<T>, f: impl FnOnce(T) -> I) -> &mut Self
     where
@@ -756,17 +738,6 @@ trait CommandExt {
 }
 
 impl CommandExt for Command {
-    fn args_if<I, S>(&mut self, cond: bool, args: I) -> &mut Self
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
-    {
-        if cond {
-            self.args(args);
-        }
-        self
-    }
-
     fn args_if_some<T, I, S>(&mut self, opt: Option<T>, f: impl FnOnce(T) -> I) -> &mut Self
     where
         I: IntoIterator<Item = S>,
